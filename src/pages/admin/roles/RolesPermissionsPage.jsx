@@ -1,16 +1,18 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ShieldCheck, Check, Pencil } from "lucide-react";
-import { mockRolePermissions } from "../../../mockAdminData";
+import { getRolePermissions, updateRolePermissions } from "../../../api/adminApi";
+import useFetch from "../../../hooks/useFetch";
 import RoleBadge from "../../../components/common/Badge/RoleBadge";
+import Loader from "../../../components/common/Loader";
+import ErrorState from "../../../components/common/ErrorState";
+import { useToast } from "../../../components/common/Toast";
 
 /* ------------------------------------------------------------------
-   HallMate — Roles & Permissions (FRONTEND-ONLY)
+   HallMate — Roles & Permissions
    ------------------------------------------------------------------
-   Displays each role's permission set from mockRolePermissions.
-   "Edit" toggles a checkbox view so permissions can be turned
-   on/off locally — nothing persists to a backend yet, but the UI
-   demonstrates the doc's "modify permissions where appropriate"
-   requirement. Reuses RoleBadge from common components.
+   Prottek role er permission list adminApi.js theke ashe.
+   "Edit" e click korle checkbox mode on hoy, "Done" e click korle
+   oi role-er permission save hoy (updateRolePermissions).
 ------------------------------------------------------------------- */
 
 const ROLE_DESCRIPTIONS = {
@@ -20,7 +22,7 @@ const ROLE_DESCRIPTIONS = {
   Admin: "Full system administration — users, roles, configuration, and monitoring.",
 };
 
-function RoleCard({ role, permissions, onTogglePermission, editing, onToggleEdit }) {
+function RoleCard({ role, permissions, onTogglePermission, editing, saving, onToggleEdit }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6">
       <div className="mb-1 flex items-start justify-between">
@@ -37,10 +39,12 @@ function RoleCard({ role, permissions, onTogglePermission, editing, onToggleEdit
           </div>
         </div>
         <button
+          type="button"
           onClick={onToggleEdit}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+          disabled={saving}
+          className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60"
         >
-          <Pencil className="h-3.5 w-3.5" /> {editing ? "Done" : "Edit"}
+          <Pencil className="h-3.5 w-3.5" /> {saving ? "Saving..." : editing ? "Done" : "Edit"}
         </button>
       </div>
 
@@ -75,18 +79,35 @@ function RoleCard({ role, permissions, onTogglePermission, editing, onToggleEdit
 }
 
 export default function RolesPermissionsPage() {
-  // Convert the flat permission arrays into { label, enabled } so
-  // individual permissions can be toggled off without editing the
-  // shared mock data file directly.
-  const [permissionState, setPermissionState] = useState(() => {
-    const initial = {};
-    Object.entries(mockRolePermissions).forEach(([role, perms]) => {
-      initial[role] = perms.map((label) => ({ label, enabled: true }));
-    });
-    return initial;
-  });
+  const toast = useToast();
+  const { data, loading, error, reload } = useFetch(() => getRolePermissions(), []);
 
+  const [permissionState, setPermissionState] = useState({});
   const [editingRole, setEditingRole] = useState(null);
+  const [savingRole, setSavingRole] = useState(null);
+
+  useEffect(() => {
+    if (data) setPermissionState(data);
+  }, [data]);
+
+  // "Done" e click korle ei role-er permission backend e save hoy
+  const handleToggleEdit = async (role) => {
+    if (editingRole !== role) {
+      setEditingRole(role);
+      return;
+    }
+
+    setSavingRole(role);
+    try {
+      await updateRolePermissions(role, permissionState[role]);
+      toast?.showToast(`${role} permissions saved.`, "success");
+      setEditingRole(null);
+    } catch (err) {
+      toast?.showToast(err.message, "error");
+    } finally {
+      setSavingRole(null);
+    }
+  };
 
   const togglePermission = (role, label) => {
     setPermissionState((prev) => ({
@@ -94,6 +115,9 @@ export default function RolesPermissionsPage() {
       [role]: prev[role].map((p) => (p.label === label ? { ...p, enabled: !p.enabled } : p)),
     }));
   };
+
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (loading) return <Loader label="Loading roles..." />;
 
   return (
     <div className="space-y-5">
@@ -105,13 +129,14 @@ export default function RolesPermissionsPage() {
       </div>
 
       <div className="space-y-5">
-        {Object.keys(mockRolePermissions).map((role) => (
+        {Object.keys(permissionState).map((role) => (
           <RoleCard
             key={role}
             role={role}
             permissions={permissionState[role]}
             editing={editingRole === role}
-            onToggleEdit={() => setEditingRole(editingRole === role ? null : role)}
+            saving={savingRole === role}
+            onToggleEdit={() => handleToggleEdit(role)}
             onTogglePermission={(label) => togglePermission(role, label)}
           />
         ))}

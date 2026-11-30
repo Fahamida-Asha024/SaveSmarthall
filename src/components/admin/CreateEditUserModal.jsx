@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { mockHalls } from "../../mockAdminData";
 
 /* ------------------------------------------------------------------
    Shared create/edit form for Users, Hall Authorities, and
@@ -8,11 +7,22 @@ import { mockHalls } from "../../mockAdminData";
    from a role-specific page (Hall Authority / Maintenance Staff
    management); left undefined on the general User Management page
    so any role can be picked.
+
+   `halls` ashe API theke (parent page pass kore), `saving` true thakle
+   Save button disable hoy.
 ------------------------------------------------------------------- */
 
 const ALL_ROLES = ["Student", "Hall Authority", "Maintenance Staff", "Admin"];
 
-export default function CreateEditUserModal({ open, initialUser, fixedRole, onSave, onClose }) {
+export default function CreateEditUserModal({
+  open,
+  initialUser,
+  fixedRole,
+  halls = [],
+  saving = false,
+  onSave,
+  onClose,
+}) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState(fixedRole || "Student");
@@ -33,6 +43,7 @@ export default function CreateEditUserModal({ open, initialUser, fixedRole, onSa
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (saving) return;
     if (!fullName.trim() || !email.trim()) return;
     onSave({
       ...initialUser,
@@ -51,7 +62,11 @@ export default function CreateEditUserModal({ open, initialUser, fixedRole, onSa
           <h3 className="text-base font-semibold text-slate-900">
             {initialUser?.id ? "Edit User" : "Create User"}
           </h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-slate-600"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -100,7 +115,7 @@ export default function CreateEditUserModal({ open, initialUser, fixedRole, onSa
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
               >
                 <option value="">Select a hall</option>
-                {mockHalls.map((h) => <option key={h} value={h}>{h}</option>)}
+                {halls.map((h) => <option key={h} value={h}>{h}</option>)}
               </select>
               <p className="mt-1 text-xs text-slate-400">Each Hall Authority manages exactly one hall.</p>
             </div>
@@ -119,11 +134,19 @@ export default function CreateEditUserModal({ open, initialUser, fixedRole, onSa
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
               Cancel
             </button>
-            <button type="submit" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-              Save
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {saving ? "Saving..." : "Save"}
             </button>
           </div>
         </form>

@@ -4,14 +4,17 @@ import {
   Users, GraduationCap, ShieldCheck, Wrench, Inbox, Clock,
   Loader2, CheckCircle2, RotateCcw, UserCheck, UserX, ChevronRight
 } from "lucide-react";
-import { mockUsers, mockAuditLog, getSystemStats, mockSystemComplaintCounts } from "../../mockAdminData";
+import { getDashboard } from "../../api/adminApi";
+import useFetch from "../../hooks/useFetch";
+import Loader from "../../components/common/Loader";
+import ErrorState from "../../components/common/ErrorState";
 
 /* ------------------------------------------------------------------
-   HallMate — Admin Dashboard (FRONTEND-ONLY)
+   HallMate — Admin Dashboard
    ------------------------------------------------------------------
    System monitoring only — no individual complaint actions live
-   here, per the requirements doc. Everything reads from
-   mockAdminData.js; swap for real aggregate API calls later.
+   here, per the requirements doc. Data ashe getDashboard() theke
+   (adminApi.js).
 ------------------------------------------------------------------- */
 
 function StatCard({ label, value, icon: Icon, tone }) {
@@ -52,16 +55,15 @@ function RoleBadge({ role }) {
 }
 
 export default function AdminDashboardPage() {
-  const stats = getSystemStats(mockUsers);
-  const complaints = mockSystemComplaintCounts;
+  const { data, loading, error, reload } = useFetch(() => getDashboard(), []);
 
-  const recentUsers = [...mockUsers]
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    .slice(0, 5);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (loading || !data) return <Loader label="Loading dashboard..." />;
 
-  const recentActivity = [...mockAuditLog]
-    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-    .slice(0, 5);
+  const stats = data.userStats;
+  const complaints = data.complaintCounts;
+  const recentUsers = data.recentUsers;
+  const recentActivity = data.recentActivity;
 
   return (
     <div className="space-y-6">
