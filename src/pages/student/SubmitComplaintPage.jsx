@@ -1,14 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, X } from "lucide-react";
-import { complaintCategories, complaintPriorities } from "../../mockStudentData";
-import ImageUploader from "../../components/common/ImageUploader";
+import { submitComplaint } from "../../api/studentApi"; // রিয়েল API
 
-function generateComplaintId() {
-  const year = new Date().getFullYear();
-  const random = Math.floor(1000 + Math.random() * 9000);
-  return `CMP-${year}-${random}`;
-}
+// ড্রপডাউন অপশনগুলো (পরে চাইলে ডাটাবেস থেকেও আনা যাবে)
+const CATEGORIES = ["Electrical", "Plumbing", "Internet", "Cleaning", "Furniture", "Dining", "Security", "Environment", "Other"];
+const PRIORITIES = ["Low", "Medium", "High", "Emergency"];
 
 const PRIORITY_DOT = {
   Low: "bg-slate-400",
@@ -22,13 +19,13 @@ export default function SubmitComplaintPage() {
 
   const [form, setForm] = useState({
     title: "",
-    category: complaintCategories[0],
+    category: CATEGORIES[0],
     description: "",
-    location: "",
     priority: "Medium",
   });
-  const [images, setImages] = useState([]);
+  
   const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(false);
   const [submittedComplaint, setSubmittedComplaint] = useState(null);
 
   const update = (key, value) => {
@@ -36,25 +33,39 @@ export default function SubmitComplaintPage() {
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const newErrors = {};
     if (!form.title.trim()) newErrors.title = "Title is required.";
     if (!form.description.trim()) newErrors.description = "Description is required.";
     else if (form.description.trim().length < 10) newErrors.description = "Please add a bit more detail (at least 10 characters).";
-    if (!form.location.trim()) newErrors.location = "Location/Room is required.";
 
     if (Object.keys(newErrors).length) {
       setErrors(newErrors);
       return;
     }
 
-    const complaintId = generateComplaintId();
-    setSubmittedComplaint({ ...form, id: complaintId, status: "Submitted" });
+    setLoading(true);
+    try {
+      // রিয়েল ব্যাকএন্ডে ডেটা পাঠানো
+      const response = await submitComplaint(form);
+      
+      // সফল হলে সাকসেস স্ক্রিন দেখানো
+      setSubmittedComplaint({
+        id: response.code, // ব্যাকএন্ড থেকে আসা কমপ্লেইন কোড (CMP-2026-XXXX)
+        ...form,
+        status: "Pending",
+      });
+    } catch (err) {
+      alert(err.message || "Failed to submit complaint.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleCancel = () => navigate("/student/dashboard");
 
+  // সাকসেস স্ক্রিন
   if (submittedComplaint) {
     return (
       <div className="mx-auto max-w-lg py-10 text-center">
@@ -69,7 +80,7 @@ export default function SubmitComplaintPage() {
         <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 text-left text-sm">
           <div className="flex justify-between py-1.5">
             <span className="text-slate-500">Complaint ID</span>
-            <span className="font-semibold text-slate-900">{submittedComplaint.id}</span>
+            <span className="font-semibold text-indigo-600">{submittedComplaint.id}</span>
           </div>
           <div className="flex justify-between py-1.5">
             <span className="text-slate-500">Title</span>
@@ -105,6 +116,7 @@ export default function SubmitComplaintPage() {
     );
   }
 
+  // মেইন ফর্ম
   return (
     <div className="space-y-5">
       <div>
@@ -122,10 +134,9 @@ export default function SubmitComplaintPage() {
               <select
                 value={form.category}
                 onChange={(e) => update("category", e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none
-                  focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
               >
-                {complaintCategories.map((cat) => (
+                {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>{cat}</option>
                 ))}
               </select>
@@ -148,21 +159,6 @@ export default function SubmitComplaintPage() {
 
             <div>
               <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                Location <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={form.location}
-                onChange={(e) => update("location", e.target.value)}
-                placeholder="e.g. Room 304"
-                className={`w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition
-                  ${errors.location ? "border-rose-400 focus:ring-2 focus:ring-rose-200" : "border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"}`}
-              />
-              {errors.location && <p className="mt-1.5 text-sm text-rose-600">{errors.location}</p>}
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">
                 Priority <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
@@ -170,17 +166,13 @@ export default function SubmitComplaintPage() {
                 <select
                   value={form.priority}
                   onChange={(e) => update("priority", e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-8 pr-3 text-sm text-slate-900 outline-none
-                    focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-8 pr-3 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                 >
-                  {complaintPriorities.map((p) => (
+                  {PRIORITIES.map((p) => (
                     <option key={p} value={p}>{p}</option>
                   ))}
                 </select>
               </div>
-              <p className="mt-1.5 text-xs text-slate-400">
-                You can set an initial priority — the admin may adjust it after review.
-              </p>
             </div>
           </div>
 
@@ -192,17 +184,12 @@ export default function SubmitComplaintPage() {
               <textarea
                 value={form.description}
                 onChange={(e) => update("description", e.target.value)}
-                rows={5}
-                placeholder="Describe the issue in detail — what's wrong, when it started, anything relevant."
+                rows={6}
+                placeholder="Describe the issue in detail..."
                 className={`w-full resize-none rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition
                   ${errors.description ? "border-rose-400 focus:ring-2 focus:ring-rose-200" : "border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"}`}
               />
               {errors.description && <p className="mt-1.5 text-sm text-rose-600">{errors.description}</p>}
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">Upload Images</label>
-              <ImageUploader files={images} onChange={setImages} maxFiles={5} />
             </div>
           </div>
         </div>
@@ -217,9 +204,10 @@ export default function SubmitComplaintPage() {
           </button>
           <button
             type="submit"
-            className="flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+            disabled={loading}
+            className="flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
           >
-            Submit Complaint
+            {loading ? "Submitting..." : "Submit Complaint"}
           </button>
         </div>
       </form>

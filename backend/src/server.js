@@ -7,7 +7,9 @@ import { protect, adminOnly } from "./middleware/auth.js";
 import { notFound, errorHandler } from "./middleware/errorHandler.js";
 import authRoutes from "./routes/auth.js";
 import adminRoutes from "./routes/admin/index.js";
-
+import studentRoutes from "./routes/student.js";
+import authorityRoutes from "./routes/authority.js"; 
+import maintenanceRoutes from "./routes/maintenance.js";
 const app = express();
 
 app.use(helmet());
@@ -20,7 +22,10 @@ app.use(
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
+app.use("/api/authority", protect, authorityRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/maintenance", protect, maintenanceRoutes);
+app.use("/api/student", protect, studentRoutes);
 app.use("/api/admin", protect, adminOnly, adminRoutes);
 
 app.use(notFound);

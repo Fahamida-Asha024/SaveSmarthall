@@ -1,71 +1,163 @@
 import React, { useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, UserCog, Ban, StickyNote, Image as ImageIcon } from "lucide-react";
-import {
-  mockHallComplaints, mockMaintenanceStaffList, COMPLAINT_PRIORITIES,
-} from "../../mockHallAuthorityData";
+import { ArrowLeft, UserCog, Ban, Clock, X, Phone, Wrench, CheckCircle2, User } from "lucide-react";
+
+import { getComplaintDetails, getMaintenanceStaff, assignWork } from "../../api/hallAuthorityApi";
+import useFetch from "../../hooks/useFetch";
 import StatusBadge from "../../components/common/Badge/StatusBadge";
 import PriorityBadge from "../../components/common/Badge/PriorityBadge";
-import ImageGallery from "../../components/common/ImageGallery";
-import Timeline from "../../components/common/Timeline";
-import AssignWorkModal from "../../components/hall-authority/AssignWorkModal";
-import RejectComplaintModal from "../../components/hall-authority/RejectComplaintModal";
+import CategoryIcon from "../../components/common/CategoryIcon";
+import Loader from "../../components/common/Loader";
+import ErrorState from "../../components/common/ErrorState";
+import { useToast } from "../../components/common/Toast";
 
-/* ------------------------------------------------------------------
-   HallMate — Complaint Details (Hall Authority) (FRONTEND-ONLY)
-   ------------------------------------------------------------------
-   FR-HA-02/03/04: full complaint view + review actions (priority
-   change, internal notes, assign, reject). Local state only —
-   swap for real PATCH calls once the backend exists.
-------------------------------------------------------------------- */
+function LocalAssignModal({ complaint, staffList, onAssign, onClose }) {
+  const [selectedStaffId, setSelectedStaffId] = useState(complaint?.assigned_staff_id || null);
+  const [instructions, setInstructions] = useState(complaint?.assignment_instructions || "");
+  const [expectedCompletion, setExpectedCompletion] = useState(
+    complaint?.expected_completion ? complaint.expected_completion.split("T")[0] : ""
+  );
+
+  if (!complaint) return null;
+
+  const isReassign = !!complaint.assigned_staff_id;
+  const canConfirm = selectedStaffId && expectedCompletion;
+
+  const handleConfirm = () => {
+    if (!canConfirm) return;
+    onAssign(complaint.id, { staffId: selectedStaffId, instructions, expectedCompletion });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-xl">
+        
+        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              {isReassign ? "Reassign Work Order" : "Assign Maintenance Work"}
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-400">{complaint.complaint_code || "Complaint"}</p>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="border-b border-slate-100 px-6 py-4">
+          <p className="text-sm font-semibold text-slate-800">{complaint.title}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {complaint.student_name} • {complaint.category}
+          </p>
+          <div className="mt-2 flex items-center gap-3">
+            <StatusBadge status={complaint.status} />
+            <PriorityBadge priority={complaint.priority} />
+          </div>
+        </div>
+
+        <div className="space-y-4 px-6 py-4">
+          <div>
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Select Maintenance Staff
+            </p>
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              
+              {Array.isArray(staffList) && staffList.map((staff) => {
+                if (!staff) return null;
+                const selected = selectedStaffId === staff.id;
+                return (
+                  <button
+                    key={staff.id}
+                    type="button"
+                    onClick={() => setSelectedStaffId(staff.id)}
+                    className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left transition ${
+                      selected ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-600">
+                      <User className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-slate-800">{staff.full_name || "Staff Member"}</p>
+                      <p className="flex items-center gap-1 text-xs text-slate-500">
+                        <Wrench className="h-3 w-3" /> {staff.designation || "Maintenance"}
+                      </p>
+                      <p className="flex items-center gap-1 text-xs text-slate-400">
+                        <Phone className="h-3 w-3" /> {staff.phone || "No phone"}
+                      </p>
+                    </div>
+                    {selected && <CheckCircle2 className="h-5 w-5 shrink-0 text-indigo-600" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Instructions for the Staff
+            </label>
+            <textarea
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              rows={2}
+              placeholder="e.g. Check the pipe joint under the sink first..."
+              className="w-full resize-none rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Expected Completion Date
+            </label>
+            <input
+              type="date"
+              value={expectedCompletion}
+              onChange={(e) => setExpectedCompletion(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-3 border-t border-slate-100 px-6 py-4">
+          <button onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            Cancel
+          </button>
+          <button
+            onClick={handleConfirm}
+            disabled={!canConfirm}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {isReassign ? "Confirm Reassignment" : "Confirm Assignment"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ComplaintDetailsPage() {
   const { id } = useParams();
-  const initial = mockHallComplaints.find((c) => c.id === id) || mockHallComplaints[0];
+  const toast = useToast();
+  
+  const { data: complaint, loading, error, reload } = useFetch(() => getComplaintDetails(id), [id]);
+  const { data: staffList, loading: staffLoading } = useFetch(() => getMaintenanceStaff(), []);
+  
+  const [showAssignModal, setShowAssignModal] = useState(false);
 
-  const [complaint, setComplaint] = useState(initial);
-  const [noteText, setNoteText] = useState("");
-  const [showAssign, setShowAssign] = useState(false);
-  const [showReject, setShowReject] = useState(false);
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (loading || staffLoading || !complaint) return <Loader label="Loading details..." />;
 
-  const canAssign = ["Under Review", "Assigned", "In Progress"].includes(complaint.status);
-  const canReject = ["New", "Under Review"].includes(complaint.status);
-
-  const handlePriorityChange = (priority) => {
-    setComplaint((c) => ({ ...c, priority }));
-  };
-
-  const handleAddNote = () => {
-    if (!noteText.trim()) return;
-    setComplaint((c) => ({
-      ...c,
-      internalNotes: [...c.internalNotes, { author: "Dr. Kamal Hossain", note: noteText.trim(), timestamp: new Date().toISOString() }],
-    }));
-    setNoteText("");
-  };
-
-  const handleAssign = (complaintId, { staffId, instructions, expectedCompletion }) => {
-    const staff = mockMaintenanceStaffList.find((s) => s.id === staffId);
-    if (!staff) return;
-    setComplaint((c) => ({
-      ...c,
-      status: "Assigned",
-      assignedStaffId: staff.id,
-      assignedStaffName: staff.fullName,
-      expectedCompletion,
-      history: [...c.history, { event: c.assignedStaffId ? "Reassigned" : "Maintenance staff assigned", user: "Dr. Kamal Hossain", timestamp: new Date().toISOString(), note: instructions }],
-    }));
-    setShowAssign(false);
-  };
-
-  const handleReject = (complaintId, reason) => {
-    setComplaint((c) => ({
-      ...c,
-      status: "Rejected",
-      rejectionReason: reason,
-      history: [...c.history, { event: "Complaint rejected", user: "Dr. Kamal Hossain", timestamp: new Date().toISOString(), note: reason }],
-    }));
-    setShowReject(false);
+   const handleAssign = async (complaintId, data) => {
+    try {
+      await assignWork(complaintId, data);
+      toast?.showToast("Work assigned successfully!", "success");
+      setShowAssignModal(false);
+      reload(); 
+    } catch (err) {
+      
+      alert("ERROR: " + (err.message || "Failed to assign work."));
+    }
   };
 
   return (
@@ -75,134 +167,80 @@ export default function ComplaintDetailsPage() {
       </Link>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs text-slate-400">{complaint.id} • {complaint.category}</p>
-            <h1 className="mt-1 text-xl font-bold text-slate-900">{complaint.title}</h1>
+        <div className="flex items-start gap-4">
+          <CategoryIcon category={complaint.category} size="md" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-slate-400">{complaint.complaint_code}</p>
+            <h1 className="mt-0.5 text-lg font-bold text-slate-900">{complaint.title}</h1>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-2">
+          <div className="flex shrink-0 flex-col items-end gap-1">
             <StatusBadge status={complaint.status} />
-            <select
-              value={complaint.priority}
-              onChange={(e) => handlePriorityChange(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500"
-            >
-              {COMPLAINT_PRIORITIES.map((p) => <option key={p} value={p}>{p} Priority</option>)}
-            </select>
+            <PriorityBadge priority={complaint.priority} />
           </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <p className="mt-4 text-sm text-slate-600 leading-relaxed">{complaint.description}</p>
+
+        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-sm sm:grid-cols-3">
           <div>
-            <p className="text-xs text-slate-400">Student</p>
-            <p className="mt-1 text-sm font-medium text-slate-800">{complaint.studentName} ({complaint.studentId})</p>
+            <p className="text-slate-400">Student Name</p>
+            <p className="font-medium text-slate-800">{complaint.student_name}</p>
           </div>
           <div>
-            <p className="text-xs text-slate-400">Location</p>
-            <p className="mt-1 text-sm font-medium text-slate-800">{complaint.location}</p>
+            <p className="text-slate-400">Student Phone</p>
+            <p className="font-medium text-slate-800">{complaint.student_phone || "N/A"}</p>
           </div>
           <div>
-            <p className="text-xs text-slate-400">Submitted</p>
-            <p className="mt-1 text-sm font-medium text-slate-800">{new Date(complaint.submittedAt).toLocaleString()}</p>
+            <p className="text-slate-400">Submitted Date</p>
+            <p className="font-medium text-slate-800">
+              {new Date(complaint.created_at).toLocaleDateString()}
+            </p>
           </div>
-          {complaint.assignedStaffName && (
-            <div>
-              <p className="text-xs text-slate-400">Assigned Staff</p>
-              <p className="mt-1 text-sm font-medium text-slate-800">{complaint.assignedStaffName}</p>
-            </div>
-          )}
         </div>
-
-        <div className="mt-6 rounded-lg bg-slate-50 p-4">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Description</p>
-          <p className="text-sm leading-6 text-slate-600">{complaint.description}</p>
-        </div>
-
-        <div className="mt-4">
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
-            <ImageIcon className="h-3.5 w-3.5" /> Attachments
-          </p>
-          <ImageGallery images={complaint.images} />
-        </div>
-
-        {complaint.status === "Rejected" && (
-          <div className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-rose-500">Rejection Reason</p>
-            <p className="mt-1 text-sm text-rose-700">{complaint.rejectionReason}</p>
-          </div>
-        )}
       </div>
 
-      {/* Actions */}
-      {(canAssign || canReject) && (
-        <div className="flex flex-wrap justify-end gap-3">
-          {canReject && (
-            <button onClick={() => setShowReject(true)} className="flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50">
+      {(complaint.status === "Pending" || complaint.status === "Assigned") && (
+        <div className="flex justify-end gap-3">
+          {complaint.status === "Pending" && (
+            <button className="flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50">
               <Ban className="h-4 w-4" /> Reject
             </button>
           )}
-          {canAssign && (
-            <button onClick={() => setShowAssign(true)} className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">
-              <UserCog className="h-4 w-4" /> {complaint.assignedStaffId ? "Reassign Staff" : "Assign Staff"}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Internal notes */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-          <StickyNote className="h-4 w-4" /> Internal Notes
-        </h2>
-        <div className="mt-3 space-y-2">
-          {complaint.internalNotes.length === 0 ? (
-            <p className="text-sm text-slate-400">No internal notes yet.</p>
-          ) : complaint.internalNotes.map((n, i) => (
-            <div key={i} className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              {n.note}
-              <p className="mt-0.5 text-xs text-amber-500">{n.author} • {new Date(n.timestamp).toLocaleString()}</p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex gap-2">
-          <input
-            value={noteText}
-            onChange={(e) => setNoteText(e.target.value)}
-            placeholder="Add an internal note (not visible to student)..."
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-          />
-          <button onClick={handleAddNote} className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900">
-            Add
+          
+          <button 
+            onClick={() => setShowAssignModal(true)}
+            className="flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+          >
+            <UserCog className="h-4 w-4" /> 
+            {complaint.assigned_staff_id ? "Reassign Staff" : "Assign Staff"}
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Student comments */}
-      {complaint.comments.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-sm font-semibold text-slate-800">Student Comments</h2>
-          <div className="mt-3 space-y-2">
-            {complaint.comments.map((c, i) => (
-              <div key={i} className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                {c.message}
-                <p className="mt-0.5 text-xs text-slate-400">{c.author} • {new Date(c.timestamp).toLocaleString()}</p>
-              </div>
-            ))}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-800">
+          <Clock className="h-4 w-4" /> History
+        </h2>
+        <div className="relative border-l border-slate-200 ml-3 space-y-6">
+          <div className="relative">
+            <span className="absolute -left-[25px] top-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-100 ring-4 ring-white">
+              <span className="h-2 w-2 rounded-full bg-indigo-600" />
+            </span>
+            <p className="text-sm font-medium text-slate-800">Complaint Submitted</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {new Date(complaint.created_at).toLocaleString()}
+            </p>
           </div>
         </div>
-      )}
-
-      {/* History */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="mb-4 text-sm font-semibold text-slate-800">History</h2>
-        <Timeline events={complaint.history} />
       </div>
 
-      {showAssign && (
-        <AssignWorkModal complaint={complaint} staffList={mockMaintenanceStaffList} onAssign={handleAssign} onClose={() => setShowAssign(false)} />
-      )}
-      {showReject && (
-        <RejectComplaintModal complaint={complaint} onReject={handleReject} onClose={() => setShowReject(false)} />
+      {showAssignModal && (
+        <LocalAssignModal
+          complaint={complaint}
+          staffList={staffList || []}
+          onAssign={handleAssign}
+          onClose={() => setShowAssignModal(false)}
+        />
       )}
     </div>
   );

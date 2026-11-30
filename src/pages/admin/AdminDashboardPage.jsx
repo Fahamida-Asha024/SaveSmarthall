@@ -9,14 +9,6 @@ import useFetch from "../../hooks/useFetch";
 import Loader from "../../components/common/Loader";
 import ErrorState from "../../components/common/ErrorState";
 
-/* ------------------------------------------------------------------
-   HallMate — Admin Dashboard
-   ------------------------------------------------------------------
-   System monitoring only — no individual complaint actions live
-   here, per the requirements doc. Data ashe getDashboard() theke
-   (adminApi.js).
-------------------------------------------------------------------- */
-
 function StatCard({ label, value, icon: Icon, tone }) {
   const tones = {
     slate: "bg-slate-100 text-slate-600",
@@ -27,14 +19,16 @@ function StatCard({ label, value, icon: Icon, tone }) {
     rose: "bg-rose-100 text-rose-600",
   };
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-slate-500">{label}</p>
         <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>
           <Icon className="h-4 w-4" />
         </div>
       </div>
-      <p className="mt-3 text-2xl font-bold text-slate-900">{value}</p>
+      <div className="mt-3">
+        <p className="text-2xl font-bold text-slate-900">{value}</p>
+      </div>
     </div>
   );
 }
@@ -72,7 +66,6 @@ export default function AdminDashboardPage() {
         <p className="text-sm text-slate-500">Overview of users, complaints, and system health</p>
       </div>
 
-      {/* User stats */}
       <div>
         <h2 className="mb-3 text-sm font-semibold text-slate-700">Users</h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
@@ -85,7 +78,6 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Complaint stats */}
       <div>
         <h2 className="mb-3 text-sm font-semibold text-slate-700">Complaints (System-Wide)</h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
@@ -98,9 +90,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Two-column: recent users + recent activity */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Recently registered users */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-800">Recently Registered Users</h2>
@@ -111,7 +101,7 @@ export default function AdminDashboardPage() {
           <div className="space-y-1">
             {recentUsers.map((u) => (
               <div key={u.id} className="flex items-center gap-3 rounded-xl p-2.5 transition hover:bg-slate-50">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-sm font-semibold text-slate-600">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-sm font-semibold text-indigo-600">
                   {u.fullName.charAt(0)}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -124,7 +114,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
 
-        {/* Recent system activity */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-800">Recent System Activity</h2>
