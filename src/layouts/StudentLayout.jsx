@@ -15,7 +15,7 @@ import {
 
 import { getMyProfile } from "../api/profileApi";
 import useFetch from "../hooks/useFetch";
-import { mockNotifications } from "../mockStudentData";
+import useNotifications from "../hooks/useNotifications";
 
 const NAV_ITEMS = [
   { to: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -26,6 +26,7 @@ const NAV_ITEMS = [
 ];
 
 function SidebarContent({ onNavigate }) {
+  const { unreadCount } = useNotifications();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -69,12 +70,11 @@ function SidebarContent({ onNavigate }) {
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span>{item.label}</span>
-              {item.label === "Notifications" &&
-                mockNotifications.filter((n) => !n.read).length > 0 && (
-                  <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-600">
-                    {mockNotifications.filter((n) => !n.read).length}
-                  </span>
-                )}
+              {item.label === "Notifications" && unreadCount > 0 && (
+                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-600">
+                  {unreadCount}
+                </span>
+              )}
             </NavLink>
           );
         })}
@@ -101,7 +101,7 @@ export default function StudentLayout() {
   const displayName = profile?.full_name || "Student";
   const firstLetter = displayName ? displayName[0].toUpperCase() : "S";
 
-  const unreadCount = mockNotifications.filter((notification) => !notification.read).length;
+  const { unreadCount } = useNotifications();
 
   return (
     <div className="flex min-h-screen bg-slate-50">

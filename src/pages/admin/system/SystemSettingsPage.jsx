@@ -6,13 +6,6 @@ import Loader from "../../../components/common/Loader";
 import ErrorState from "../../../components/common/ErrorState";
 import { useToast } from "../../../components/common/Toast";
 
-/* ------------------------------------------------------------------
-   HallMate — System Settings
-   ------------------------------------------------------------------
-   Three tabs: Complaint Settings, Account Settings, Notification
-   Settings (general toggles, separate from the per-event
-   NotificationSettingsPage). Load/save adminApi.js diye hoy.
-------------------------------------------------------------------- */
 
 const TABS = ["Complaint Settings", "Account Settings", "Notification Settings"];
 
@@ -38,8 +31,8 @@ function validateSettings(complaint, account) {
   if (!inRange(account.minPasswordLength, 6, 64)) {
     errors.push("Minimum Password Length must be a whole number between 6 and 64.");
   }
-  if (!inRange(account.sessionTimeoutMinutes, 5, 1440)) {
-    errors.push("Session Timeout must be a whole number between 5 and 1440 minutes.");
+    if (!inRange(account.sessionTimeoutMinutes, 5, 10080)) {
+    errors.push("Session Timeout must be a whole number between 5 and 10080 minutes.");
   }
   return errors;
 }

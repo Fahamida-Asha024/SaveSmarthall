@@ -100,7 +100,11 @@ export default function ComplaintDetailsPage() {
                 <span className="h-2 w-2 rounded-full bg-emerald-600" />
               </span>
               <p className="text-sm font-medium text-slate-800">Status Updated: {complaint.status}</p>
-              <p className="mt-0.5 text-xs text-slate-500">Being handled by the hall authority.</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {complaint.status === "Rejected" && complaint.rejection_reason
+                  ? `Reason: ${complaint.rejection_reason}`
+                  : "Being handled by the hall authority."}
+              </p>
             </div>
           )}
         </div>

@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { pool } from "../config/db.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import HttpError from "../utils/HttpError.js";
+import { notifyHallAuthorities } from "../utils/notify.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const uploadDir = path.join(__dirname, "..", "..", "uploads", "complaints");
@@ -108,6 +109,13 @@ router.post(
           files.map((f) => [result.insertId, `/uploads/complaints/${f.filename}`]),
         ]);
       }
+
+      await notifyHallAuthorities(req.user.hall_id, {
+        type: priority === "High" || priority === "Urgent" ? "highPriority" : "newComplaint",
+        title: "New complaint submitted",
+        message: `${req.user.full_name} submitted "${title}" (${category}, ${priority || "Medium"} priority).`,
+        complaintId: result.insertId,
+      });
 
       res.status(201).json({
         message: "Complaint submitted successfully",

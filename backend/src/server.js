@@ -13,6 +13,7 @@ import studentRoutes from "./routes/student.js";
 import authorityRoutes from "./routes/authority.js";
 import maintenanceRoutes from "./routes/maintenance.js";
 import profileRoutes from "./routes/profile.js";
+import notificationRoutes from "./routes/notifications.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,7 @@ app.use("/api/authority", protect, authorityRoutes);
 app.use("/api/maintenance", protect, maintenanceRoutes);
 app.use("/api/student", protect, studentRoutes);
 app.use("/api/profile", protect, profileRoutes);
+app.use("/api/notifications", protect, notificationRoutes);
 app.use("/api/admin", protect, adminOnly, adminRoutes);
 
 app.use(notFound);

@@ -24,3 +24,10 @@ export async function assignWork(complaintId, data) {
     body: data,
   });
 }
+
+export async function rejectComplaint(complaintId, reason) {
+  return request(`/authority/complaints/${complaintId}/reject`, {
+    method: "PATCH",
+    body: { reason },
+  });
+}
