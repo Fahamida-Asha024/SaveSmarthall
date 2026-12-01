@@ -3,7 +3,6 @@ import { pool } from "../config/db.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import HttpError from "../utils/HttpError.js";
 import { notifyUser } from "../utils/notify.js";
-
 const router = Router();
 
 router.get(

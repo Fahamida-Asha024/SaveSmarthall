@@ -1,33 +1,45 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye } from "lucide-react";
-import { mockHallComplaints } from "../../mockHallAuthorityData";
+
+import { getHallComplaints } from "../../api/hallAuthorityApi";
+import useFetch from "../../hooks/useFetch";
 import PriorityBadge from "../../components/common/Badge/PriorityBadge";
 import CategoryIcon from "../../components/common/CategoryIcon";
 import SearchBar from "../../components/common/SearchBar";
 import EmptyState from "../../components/common/EmptyState";
-
-/* ------------------------------------------------------------------
-   HallMate — Pending Review (Hall Authority) (FRONTEND-ONLY)
-   ------------------------------------------------------------------
-   FR-HA-03: the review queue — only "New" and "Under Review"
-   complaints, i.e. ones that still need a decision.
-------------------------------------------------------------------- */
+import Loader from "../../components/common/Loader";
+import ErrorState from "../../components/common/ErrorState";
 
 export default function PendingComplaintsPage() {
+  const { data: complaints, loading, error, reload } = useFetch(() => getHallComplaints(), []);
   const [search, setSearch] = useState("");
 
-  const pending = mockHallComplaints
-    .filter((c) => ["New", "Under Review"].includes(c.status))
-    .filter((c) => !search.trim() || c.title.toLowerCase().includes(search.trim().toLowerCase()) || c.studentName.toLowerCase().includes(search.trim().toLowerCase()))
-    .sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+  const pending = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (complaints || [])
+      .filter((c) => c.status === "Pending")
+      .filter(
+        (c) =>
+          !q ||
+          c.title.toLowerCase().includes(q) ||
+          (c.student_name || "").toLowerCase().includes(q) ||
+          c.complaint_code.toLowerCase().includes(q)
+      )
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }, [complaints, search]);
+
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (loading || !complaints) return <Loader label="Loading complaints..." />;
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Pending Review</h1>
-          <p className="text-sm text-slate-500">Complaints waiting for your review before assignment or rejection</p>
+          <p className="text-sm text-slate-500">
+            Complaints waiting for your review before assignment or rejection
+          </p>
         </div>
         <div className="w-full sm:w-72">
           <SearchBar value={search} onChange={setSearch} placeholder="Search..." />
@@ -44,9 +56,14 @@ export default function PendingComplaintsPage() {
                 <CategoryIcon category={c.category} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-800">{c.title}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">{c.studentName} • {c.studentRoom}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{c.student_name}</p>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    {c.id} • Submitted {new Date(c.submittedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                    {c.complaint_code} • Submitted{" "}
+                    {new Date(c.created_at).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
                   </p>
                 </div>
                 <PriorityBadge priority={c.priority} />
