@@ -1,17 +1,65 @@
-import { ArrowRight, GraduationCap, Mail, UserRound } from "lucide-react";
+
+import { useState } from "react";
+import {
+  ArrowRight,
+  GraduationCap,
+  Mail,
+  UserRound,
+} from "lucide-react";
 import { Link } from "react-router-dom";
+import { requestRegistrationOtp } from "../../../api/authApi";
 
 export default function StepStudentEmail({
   formData,
   updateFormData,
   onNext,
 }) {
-  const handleNext = (e) => {
-    e.preventDefault();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-    // Frontend-only:
-    // No validation for now.
-    onNext();
+  const handleNext = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    const studentId = formData.studentId.trim();
+    const email = formData.universityEmail.trim().toLowerCase();
+
+    // Validate required fields
+    if (!studentId || !email) {
+      setError(
+        "Please enter both your Student ID and university email."
+      );
+      return;
+    }
+
+    // Validate SUST email
+    if (!email.endsWith("@student.sust.edu")) {
+      setError(
+        "Please use your SUST student email address."
+      );
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      // Request OTP from backend
+      await requestRegistrationOtp(studentId, email);
+
+      // Save normalized email
+      updateFormData("universityEmail", email);
+
+      // Move to Step 2 only after successful OTP sending
+      onNext();
+
+    } catch (err) {
+      setError(
+        err.message ||
+        "Failed to send verification code. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -56,7 +104,9 @@ export default function StepStudentEmail({
                 updateFormData("studentId", e.target.value)
               }
               placeholder="Enter your student ID"
-              className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              disabled={loading}
+              required
+              className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
             />
           </div>
         </div>
@@ -81,25 +131,43 @@ export default function StepStudentEmail({
               onChange={(e) =>
                 updateFormData("universityEmail", e.target.value)
               }
-              placeholder="yourname@university.edu"
-              className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              placeholder="yourname@student.sust.edu"
+              disabled={loading}
+              required
+              className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
             />
           </div>
 
           <p className="mt-1.5 text-xs text-slate-400">
-            Use your official university email address.
+            Use your official SUST student email address.
           </p>
         </div>
 
-        {/* Next */}
+        {/* Error Message */}
+
+        {error && (
+          <p
+            className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600"
+            role="alert"
+          >
+            {error}
+          </p>
+        )}
+
+        {/* Continue */}
 
         <button
           type="submit"
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+          disabled={loading}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          Continue
-          <ArrowRight className="h-4 w-4" />
+          {loading ? "Sending code..." : "Continue"}
+
+          {!loading && (
+            <ArrowRight className="h-4 w-4" />
+          )}
         </button>
+
       </form>
 
       {/* Login */}
