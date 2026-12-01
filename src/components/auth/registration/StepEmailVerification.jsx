@@ -1,3 +1,5 @@
+
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -5,18 +7,96 @@ import {
   RefreshCw,
 } from "lucide-react";
 
+import {
+  verifyRegistrationOtp,
+  requestRegistrationOtp,
+} from "../../../api/authApi";
+
 export default function StepEmailVerification({
   formData,
   updateFormData,
   onNext,
   onBack,
 }) {
-  const handleVerify = (e) => {
+  const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [resendCountdown, setResendCountdown] = useState(60);
+
+  // Resend countdown
+  useEffect(() => {
+    if (resendCountdown <= 0) return;
+
+    const timer = setTimeout(() => {
+      setResendCountdown((previous) => previous - 1);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [resendCountdown]);
+
+  // Verify OTP
+  const handleVerify = async (e) => {
     e.preventDefault();
 
-    // Frontend-only:
-    // No real email verification yet.
-    onNext();
+    setError("");
+    setSuccess("");
+
+    const studentId = formData.studentId.trim();
+    const email = formData.universityEmail.trim().toLowerCase();
+    const otp = formData.verificationCode.trim();
+
+    if (!otp) {
+      setError("Please enter your verification code.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      // Verify OTP through backend
+      await verifyRegistrationOtp(studentId, email, otp);
+
+      // Move to Step 3 only after successful verification
+      onNext();
+
+    } catch (err) {
+      setError(
+        err.message ||
+        "Invalid or expired verification code. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Resend OTP
+  const handleResend = async () => {
+    setError("");
+    setSuccess("");
+
+    const studentId = formData.studentId.trim();
+    const email = formData.universityEmail.trim().toLowerCase();
+
+    try {
+      setResending(true);
+
+      await requestRegistrationOtp(studentId, email);
+
+      setSuccess("A new verification code has been sent to your email.");
+      setResendCountdown(60);
+
+      // Clear previous OTP
+      updateFormData("verificationCode", "");
+
+    } catch (err) {
+      setError(
+        err.message ||
+        "Failed to resend verification code. Please try again."
+      );
+    } finally {
+      setResending(false);
+    }
   };
 
   return (
@@ -57,24 +137,65 @@ export default function StepEmailVerification({
           <input
             id="verificationCode"
             type="text"
-            value={formData.verificationCode}
-            onChange={(e) =>
-              updateFormData("verificationCode", e.target.value)
-            }
-            placeholder="Enter verification code"
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-center text-lg tracking-[0.35em] text-slate-900 outline-none transition placeholder:text-sm placeholder:tracking-normal placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={formData.verificationCode || ""}
+            onChange={(e) => {
+              updateFormData(
+                "verificationCode",
+                e.target.value.replace(/\D/g, "").slice(0, 6)
+              );
+            }}
+            placeholder="Enter 6-digit code"
+            disabled={loading}
+            required
+            maxLength={6}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-center text-lg tracking-[0.35em] text-slate-900 outline-none transition placeholder:text-sm placeholder:tracking-normal placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
           />
         </div>
 
         {/* Resend */}
 
-        <button
-          type="button"
-          className="mx-auto flex items-center gap-2 text-sm font-medium text-indigo-600 transition hover:text-indigo-700"
-        >
-          <RefreshCw className="h-4 w-4" />
-          Resend verification code
-        </button>
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={resending || loading || resendCountdown > 0}
+            className="mx-auto flex items-center gap-2 text-sm font-medium text-indigo-600 transition hover:text-indigo-700 disabled:cursor-not-allowed disabled:text-slate-400"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${resending ? "animate-spin" : ""}`}
+            />
+
+            {resending
+              ? "Sending..."
+              : resendCountdown > 0
+                ? `Resend code in ${resendCountdown}s`
+                : "Resend verification code"}
+          </button>
+        </div>
+
+        {/* Error */}
+
+        {error && (
+          <p
+            className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600"
+            role="alert"
+          >
+            {error}
+          </p>
+        )}
+
+        {/* Success */}
+
+        {success && (
+          <p
+            className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700"
+            role="status"
+          >
+            {success}
+          </p>
+        )}
 
         {/* Buttons */}
 
@@ -83,7 +204,8 @@ export default function StepEmailVerification({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+            disabled={loading}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
           >
             <ArrowLeft className="h-4 w-4" />
             Back
@@ -91,10 +213,14 @@ export default function StepEmailVerification({
 
           <button
             type="submit"
-            className="inline-flex flex-[2] items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+            disabled={loading || resending}
+            className="inline-flex flex-[2] items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Verify Email
-            <ArrowRight className="h-4 w-4" />
+            {loading ? "Verifying..." : "Verify Email"}
+
+            {!loading && (
+              <ArrowRight className="h-4 w-4" />
+            )}
           </button>
 
         </div>

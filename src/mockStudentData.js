@@ -16,7 +16,7 @@ export const mockStudent = {
   phone: "01712345678",
   department: "Computer Science & Engineering",
   session: "2022-2023",
-  hall: "Shaheed Zia Hall",
+  hall: "Shah Paran Hall",
   room: "304",
   seat: "B",
   profilePicture: null, // will hold an image URL later

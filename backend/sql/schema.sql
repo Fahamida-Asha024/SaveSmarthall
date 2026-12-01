@@ -30,6 +30,50 @@ CREATE TABLE IF NOT EXISTS users (
   CONSTRAINT fk_users_hall FOREIGN KEY (hall_id) REFERENCES halls(id) ON DELETE SET NULL
 );
 
+-- =====================================================
+-- STUDENT PROFILES
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS student_profiles (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  student_id VARCHAR(50) NOT NULL,
+  session VARCHAR(20) NOT NULL,
+  department VARCHAR(120) NOT NULL,
+  block VARCHAR(30) NOT NULL DEFAULT '',
+  room_number VARCHAR(20) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ON UPDATE CURRENT_TIMESTAMP,
+
+  UNIQUE KEY uq_student_profile_user (user_id),
+  UNIQUE KEY uq_student_id (student_id),
+
+  CONSTRAINT fk_student_profile_user
+    FOREIGN KEY (user_id)
+    REFERENCES users(id)
+    ON DELETE CASCADE
+);
+
+-- =====================================================
+-- EMAIL VERIFICATIONS
+-- =====================================================
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(150) NOT NULL,
+  student_id VARCHAR(50) NOT NULL,
+  otp_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  verified_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+  UNIQUE KEY uq_verification_email (email),
+  KEY idx_verification_expiry (expires_at)
+);
+
+
 -- categories / priorities / statuses ek table e, resource column diye alada
 CREATE TABLE IF NOT EXISTS config_items (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
