@@ -1,0 +1,914 @@
+diff --git a/backend/sql/notifications.sql b/backend/sql/notifications.sql
+new file mode 100644
+index 0000000..31445fb
+--- /dev/null
++++ b/backend/sql/notifications.sql
+@@ -0,0 +1,20 @@
++USE hallmate;
++
++-- Student / Hall Authority / Maintenance Staff er personal notification
++CREATE TABLE IF NOT EXISTS user_notifications (
++  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
++  user_id INT UNSIGNED NOT NULL,
++  type VARCHAR(30) NOT NULL,
++  title VARCHAR(150) NOT NULL,
++  message VARCHAR(500) NOT NULL,
++  complaint_id INT UNSIGNED NULL,
++  is_read TINYINT(1) NOT NULL DEFAULT 0,
++  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  KEY idx_un_user (user_id, is_read, created_at),
++  CONSTRAINT fk_un_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
++  CONSTRAINT fk_un_complaint FOREIGN KEY (complaint_id) REFERENCES complaints(id) ON DELETE CASCADE
++);
++
++-- Reject korar reason student ke dekhanor jonno.
++-- Column age thakle "Duplicate column" error ashbe, segula ignore koro.
++ALTER TABLE complaints ADD COLUMN rejection_reason VARCHAR(500) NULL;
+diff --git a/backend/sql/schema.sql b/backend/sql/schema.sql
+index d98f79e..17283aa 100644
+--- a/backend/sql/schema.sql
++++ b/backend/sql/schema.sql
+@@ -106,4 +106,19 @@ CREATE TABLE IF NOT EXISTS complaints (
+   KEY idx_complaints_resolved (resolved_at),
+   CONSTRAINT fk_complaints_hall FOREIGN KEY (hall_id) REFERENCES halls(id) ON DELETE SET NULL,
+   CONSTRAINT fk_complaints_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE SET NULL
+-);
+\ No newline at end of file
++);
++
++-- Notification (Student / Hall Authority / Maintenance Staff). Details: sql/notifications.sql
++CREATE TABLE IF NOT EXISTS user_notifications (
++  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
++  user_id INT UNSIGNED NOT NULL,
++  type VARCHAR(30) NOT NULL,
++  title VARCHAR(150) NOT NULL,
++  message VARCHAR(500) NOT NULL,
++  complaint_id INT UNSIGNED NULL,
++  is_read TINYINT(1) NOT NULL DEFAULT 0,
++  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
++  KEY idx_un_user (user_id, is_read, created_at),
++  CONSTRAINT fk_un_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
++  CONSTRAINT fk_un_complaint FOREIGN KEY (complaint_id) REFERENCES complaints(id) ON DELETE CASCADE
++);
+diff --git a/backend/src/routes/authority.js b/backend/src/routes/authority.js
+index 066d0ea..68eda21 100644
+--- a/backend/src/routes/authority.js
++++ b/backend/src/routes/authority.js
+@@ -1,6 +1,8 @@
+ import { Router } from "express";
+ import { pool } from "../config/db.js";
+ import asyncHandler from "../utils/asyncHandler.js";
++import HttpError from "../utils/HttpError.js";
++import { notifyUser } from "../utils/notify.js";
+ 
+ const router = Router();
+ 
+@@ -77,28 +79,103 @@ router.get(
+   })
+ );
+ 
++// Assign / reassign: Student + notun Staff (+ ager Staff reassign hole) notification pabe
+ router.patch(
+   "/complaints/:id/assign",
+   asyncHandler(async (req, res) => {
+-    try {
+-      const { staffId, instructions, expectedCompletion } = req.body;
+-      
+-    
+-      console.log("Assigning:", { staffId, instructions, expectedCompletion, complaintId: req.params.id });
++    const { staffId, instructions, expectedCompletion } = req.body;
++    if (!staffId) throw new HttpError(400, "Please select a staff member.");
+ 
+-      await pool.query(
+-        `UPDATE complaints 
+-         SET assigned_staff_id = ?, assignment_instructions = ?, expected_completion = ?, status = 'Assigned' 
+-         WHERE id = ? AND hall_id = ?`,
+-        [staffId, instructions, expectedCompletion, req.params.id, req.user.hall_id]
+-      );
+-      
+-      res.json({ message: "Work assigned successfully" });
+-    } catch (error) {
+-      console.error("ASSIGN ERROR:", error.message);
+-      res.status(500).json({ message: error.message });
++    const [complaints] = await pool.query(
++      "SELECT * FROM complaints WHERE id = ? AND hall_id = ?",
++      [req.params.id, req.user.hall_id]
++    );
++    const complaint = complaints[0];
++    if (!complaint) throw new HttpError(404, "Complaint not found.");
++    if (!["Pending", "Assigned", "Reopened"].includes(complaint.status)) {
++      throw new HttpError(400, `A ${complaint.status} complaint can't be assigned.`);
+     }
++
++    const [staffRows] = await pool.query(
++      "SELECT id, full_name FROM users WHERE id = ? AND role = 'Maintenance Staff' AND status = 'Active'",
++      [staffId]
++    );
++    const staff = staffRows[0];
++    if (!staff) throw new HttpError(400, "Selected staff member is not available.");
++
++    await pool.query(
++      `UPDATE complaints
++       SET assigned_staff_id = ?, assignment_instructions = ?, expected_completion = ?, status = 'Assigned'
++       WHERE id = ?`,
++      [staff.id, instructions || null, expectedCompletion || null, complaint.id]
++    );
++
++    const code = complaint.complaint_code;
++    const due = expectedCompletion ? ` Expected completion: ${String(expectedCompletion).split("T")[0]}.` : "";
++
++    // 1) Student ke: kon staff assign hoilo
++    await notifyUser(complaint.student_id, {
++      type: "assigned",
++      title: "Staff assigned to your complaint",
++      message: `${req.user.full_name} assigned ${staff.full_name} to "${complaint.title}" (${code}).`,
++      complaintId: complaint.id,
++    });
++
++    // 2) Staff ke: ki kaj
++    await notifyUser(staff.id, {
++      type: "newTask",
++      title: "New work order assigned",
++      message:
++        `You have been assigned "${complaint.title}" (${code}, ${complaint.priority} priority).` +
++        `${due}${instructions ? ` Instructions: ${instructions}` : ""}`,
++      complaintId: complaint.id,
++    });
++
++    // 3) Reassign hole ager staff ke janiye dao
++    if (complaint.assigned_staff_id && complaint.assigned_staff_id !== staff.id) {
++      await notifyUser(complaint.assigned_staff_id, {
++        type: "taskRemoved",
++        title: "Work order reassigned",
++        message: `"${complaint.title}" (${code}) was reassigned to another staff member.`,
++        complaintId: complaint.id,
++      });
++    }
++
++    res.json({ message: "Work assigned successfully" });
++  })
++);
++
++// Reject: Student reason shoho notification pabe
++router.patch(
++  "/complaints/:id/reject",
++  asyncHandler(async (req, res) => {
++    const reason = String(req.body.reason || "").trim();
++    if (!reason) throw new HttpError(400, "Please provide a reason for rejection.");
++
++    const [complaints] = await pool.query(
++      "SELECT * FROM complaints WHERE id = ? AND hall_id = ?",
++      [req.params.id, req.user.hall_id]
++    );
++    const complaint = complaints[0];
++    if (!complaint) throw new HttpError(404, "Complaint not found.");
++    if (complaint.status !== "Pending") {
++      throw new HttpError(400, "Only pending complaints can be rejected.");
++    }
++
++    await pool.query(
++      "UPDATE complaints SET status = 'Rejected', rejection_reason = ? WHERE id = ?",
++      [reason.slice(0, 500), complaint.id]
++    );
++
++    await notifyUser(complaint.student_id, {
++      type: "rejected",
++      title: "Your complaint was rejected",
++      message: `"${complaint.title}" (${complaint.complaint_code}) was rejected. Reason: ${reason}`,
++      complaintId: complaint.id,
++    });
++
++    res.json({ message: "Complaint rejected" });
+   })
+ );
+ 
+-export default router;
+\ No newline at end of file
++export default router;
+diff --git a/backend/src/routes/maintenance.js b/backend/src/routes/maintenance.js
+index 312e9c8..77988be 100644
+--- a/backend/src/routes/maintenance.js
++++ b/backend/src/routes/maintenance.js
+@@ -1,6 +1,7 @@
+ import { Router } from "express";
+ import { pool } from "../config/db.js";
+ import asyncHandler from "../utils/asyncHandler.js";
++import { notifyUser, notifyHallAuthorities } from "../utils/notify.js";
+ 
+ const router = Router();
+ 
+@@ -62,24 +63,54 @@ router.get(
+ router.patch(
+   "/tasks/:id/status",
+   asyncHandler(async (req, res) => {
+-    try {
+-      const { status, notes } = req.body;
+-      
+-      let query = "UPDATE complaints SET status = ? WHERE id = ? AND assigned_staff_id = ?";
+-      let params = [status, req.params.id, req.user.id];
++    const { status, notes } = req.body;
+ 
+-      if (status === 'Resolved') {
+-        query = "UPDATE complaints SET status = ?, completion_notes = ?, resolved_at = UTC_TIMESTAMP() WHERE id = ? AND assigned_staff_id = ?";
+-        params = [status, notes, req.params.id, req.user.id];
++    const [rows] = await pool.query(
++      "SELECT * FROM complaints WHERE id = ? AND assigned_staff_id = ?",
++      [req.params.id, req.user.id]
++    );
++    const complaint = rows[0];
++    if (!complaint) return res.status(404).json({ message: "Task not found." });
++
++    if (status === "Resolved") {
++      await pool.query(
++        "UPDATE complaints SET status = ?, completion_notes = ?, resolved_at = UTC_TIMESTAMP() WHERE id = ?",
++        [status, notes, complaint.id]
++      );
++    } else {
++      await pool.query("UPDATE complaints SET status = ? WHERE id = ?", [status, complaint.id]);
++    }
++
++    if (status !== complaint.status) {
++      const label = `"${complaint.title}" (${complaint.complaint_code})`;
++
++      if (status === "In Progress") {
++        await notifyUser(complaint.student_id, {
++          type: "progress",
++          title: "Work started on your complaint",
++          message: `${req.user.full_name} started working on ${label}.`,
++          complaintId: complaint.id,
++        });
+       }
+ 
+-      await pool.query(query, params);
+-      res.json({ message: "Task status updated successfully" });
+-    } catch (error) {
+-      console.error("UPDATE TASK ERROR:", error.message);
+-      res.status(500).json({ message: error.message });
++      if (status === "Resolved") {
++        await notifyUser(complaint.student_id, {
++          type: "resolved",
++          title: "Your complaint was resolved",
++          message: `${req.user.full_name} marked ${label} as resolved.`,
++          complaintId: complaint.id,
++        });
++        await notifyHallAuthorities(complaint.hall_id, {
++          type: "verification",
++          title: "Work completed - verification needed",
++          message: `${req.user.full_name} completed ${label}.`,
++          complaintId: complaint.id,
++        });
++      }
+     }
++
++    res.json({ message: "Task status updated successfully" });
+   })
+ );
+ 
+-export default router;
+\ No newline at end of file
++export default router;
+diff --git a/backend/src/routes/notifications.js b/backend/src/routes/notifications.js
+new file mode 100644
+index 0000000..b8946eb
+--- /dev/null
++++ b/backend/src/routes/notifications.js
+@@ -0,0 +1,51 @@
++import { Router } from "express";
++import { pool } from "../config/db.js";
++import asyncHandler from "../utils/asyncHandler.js";
++
++const router = Router();
++
++/** GET /notifications  -> logged-in user er nijer notification (notun age) */
++router.get(
++  "/",
++  asyncHandler(async (req, res) => {
++    const [rows] = await pool.query(
++      `SELECT id, type, title, message, complaint_id, is_read, created_at
++       FROM user_notifications WHERE user_id = ?
++       ORDER BY created_at DESC, id DESC LIMIT 100`,
++      [req.user.id]
++    );
++    res.json(
++      rows.map((r) => ({
++        id: String(r.id),
++        type: r.type,
++        title: r.title,
++        message: r.message,
++        timestamp: r.created_at,
++        read: !!r.is_read,
++        relatedComplaintId: r.complaint_id,
++      }))
++    );
++  })
++);
++
++// /read-all age rakhte hobe, na hole ":id" hishebe dhore nibe
++router.patch(
++  "/read-all",
++  asyncHandler(async (req, res) => {
++    await pool.query("UPDATE user_notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0", [req.user.id]);
++    res.status(204).end();
++  })
++);
++
++router.patch(
++  "/:id/read",
++  asyncHandler(async (req, res) => {
++    await pool.query("UPDATE user_notifications SET is_read = 1 WHERE id = ? AND user_id = ?", [
++      req.params.id,
++      req.user.id,
++    ]);
++    res.status(204).end();
++  })
++);
++
++export default router;
+diff --git a/backend/src/routes/student.js b/backend/src/routes/student.js
+index d7f5b78..46083db 100644
+--- a/backend/src/routes/student.js
++++ b/backend/src/routes/student.js
+@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
+ import { pool } from "../config/db.js";
+ import asyncHandler from "../utils/asyncHandler.js";
+ import HttpError from "../utils/HttpError.js";
++import { notifyHallAuthorities } from "../utils/notify.js";
+ 
+ const __dirname = path.dirname(fileURLToPath(import.meta.url));
+ const uploadDir = path.join(__dirname, "..", "..", "uploads", "complaints");
+@@ -109,6 +110,13 @@ router.post(
+         ]);
+       }
+ 
++      await notifyHallAuthorities(req.user.hall_id, {
++        type: priority === "High" || priority === "Urgent" ? "highPriority" : "newComplaint",
++        title: "New complaint submitted",
++        message: `${req.user.full_name} submitted "${title}" (${category}, ${priority || "Medium"} priority).`,
++        complaintId: result.insertId,
++      });
++
+       res.status(201).json({
+         message: "Complaint submitted successfully",
+         id: result.insertId,
+diff --git a/backend/src/seed.js b/backend/src/seed.js
+index 83599f2..5f2584c 100644
+--- a/backend/src/seed.js
++++ b/backend/src/seed.js
+@@ -63,7 +63,7 @@ async function run() {
+   await connectDB();
+ 
+   await pool.query("SET FOREIGN_KEY_CHECKS = 0");
+-  for (const t of ["complaints", "audit_logs", "admin_notifications", "notification_events", "settings",
++  for (const t of ["user_notifications", "complaints", "audit_logs", "admin_notifications", "notification_events", "settings",
+                    "role_permissions", "config_items", "users", "halls"]) {
+     await pool.query(`TRUNCATE TABLE ${t}`);
+   }
+diff --git a/backend/src/server.js b/backend/src/server.js
+index edf9f0f..10957d0 100644
+--- a/backend/src/server.js
++++ b/backend/src/server.js
+@@ -13,6 +13,7 @@ import studentRoutes from "./routes/student.js";
+ import authorityRoutes from "./routes/authority.js";
+ import maintenanceRoutes from "./routes/maintenance.js";
+ import profileRoutes from "./routes/profile.js";
++import notificationRoutes from "./routes/notifications.js";
+ 
+ const __dirname = path.dirname(fileURLToPath(import.meta.url));
+ 
+@@ -35,6 +36,7 @@ app.use("/api/authority", protect, authorityRoutes);
+ app.use("/api/maintenance", protect, maintenanceRoutes);
+ app.use("/api/student", protect, studentRoutes);
+ app.use("/api/profile", protect, profileRoutes);
++app.use("/api/notifications", protect, notificationRoutes);
+ app.use("/api/admin", protect, adminOnly, adminRoutes);
+ 
+ app.use(notFound);
+diff --git a/backend/src/utils/notify.js b/backend/src/utils/notify.js
+new file mode 100644
+index 0000000..5216b67
+--- /dev/null
++++ b/backend/src/utils/notify.js
+@@ -0,0 +1,28 @@
++import { pool } from "../config/db.js";
++
++// Notification fail korle main request jeno na bhange (audit.js er moto)
++export async function notifyUser(userId, { type, title, message, complaintId = null }) {
++  if (!userId) return;
++  try {
++    await pool.query(
++      `INSERT INTO user_notifications (user_id, type, title, message, complaint_id)
++       VALUES (?, ?, ?, ?, ?)`,
++      [userId, type, title, message.slice(0, 500), complaintId]
++    );
++  } catch (err) {
++    console.error("User notification failed:", err.message);
++  }
++}
++
++// Ei hall er sob active Hall Authority ke
++export async function notifyHallAuthorities(hallId, payload) {
++  try {
++    const [rows] = await pool.query(
++      "SELECT id FROM users WHERE role = 'Hall Authority' AND status = 'Active' AND hall_id = ?",
++      [hallId]
++    );
++    await Promise.all(rows.map((r) => notifyUser(r.id, payload)));
++  } catch (err) {
++    console.error("Authority notification failed:", err.message);
++  }
++}
+diff --git a/src/api/hallAuthorityApi.js b/src/api/hallAuthorityApi.js
+index 1bf8793..0a8bb69 100644
+--- a/src/api/hallAuthorityApi.js
++++ b/src/api/hallAuthorityApi.js
+@@ -23,4 +23,11 @@ export async function assignWork(complaintId, data) {
+     method: "PATCH",
+     body: data,
+   });
+-}
+\ No newline at end of file
++}
++
++export async function rejectComplaint(complaintId, reason) {
++  return request(`/authority/complaints/${complaintId}/reject`, {
++    method: "PATCH",
++    body: { reason },
++  });
++}
+diff --git a/src/api/notificationApi.js b/src/api/notificationApi.js
+index e69de29..27b6145 100644
+--- a/src/api/notificationApi.js
++++ b/src/api/notificationApi.js
+@@ -0,0 +1,5 @@
++import { request } from "./apiClient";
++
++export const getNotifications = () => request("/notifications");
++export const markNotificationRead = (id) => request(`/notifications/${id}/read`, { method: "PATCH" });
++export const markAllNotificationsRead = () => request("/notifications/read-all", { method: "PATCH" });
+diff --git a/src/hooks/useNotifications.js b/src/hooks/useNotifications.js
+index e69de29..d8a49ab 100644
+--- a/src/hooks/useNotifications.js
++++ b/src/hooks/useNotifications.js
+@@ -0,0 +1,92 @@
++import { useEffect, useSyncExternalStore } from "react";
++import {
++  getNotifications,
++  markNotificationRead,
++  markAllNotificationsRead,
++} from "../api/notificationApi";
++
++/* Student / Hall Authority / Maintenance Staff -- sobar jonno ek hook.
++   Module-level store, tai navbar badge ar notification page ek-i data dekhe.
++   Jotokkhon kono component hook use kore, 30s por por auto-refresh hoy. */
++
++const POLL_MS = 30000;
++const EMPTY = { items: [], loading: false, loaded: false, error: null, token: null };
++
++let state = EMPTY;
++const listeners = new Set();
++let timer = null;
++
++function setState(patch) {
++  state = { ...state, ...patch };
++  listeners.forEach((l) => l());
++}
++
++async function load() {
++  const token = localStorage.getItem("token");
++  if (!token) return;
++  // onno user login korle ager user er notification jeno na dekhay
++  if (state.token !== token) state = { ...EMPTY, token };
++
++  setState({ loading: !state.loaded, error: null });
++  try {
++    const items = await getNotifications();
++    if (localStorage.getItem("token") === token) setState({ items, loaded: true, loading: false });
++  } catch (err) {
++    setState({ error: err.message, loading: false });
++  }
++}
++
++function subscribe(listener) {
++  listeners.add(listener);
++  if (listeners.size === 1) {
++    load();
++    timer = setInterval(load, POLL_MS);
++  }
++  return () => {
++    listeners.delete(listener);
++    if (listeners.size === 0) {
++      clearInterval(timer);
++      timer = null;
++    }
++  };
++}
++
++const getSnapshot = () => state;
++
++export default function useNotifications() {
++  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
++
++  // Login/logout er por token change hole notun kore load
++  useEffect(() => {
++    if (state.token !== localStorage.getItem("token")) load();
++  }, []);
++
++  const markOneRead = async (id) => {
++    if (state.items.find((n) => n.id === id)?.read) return;
++    setState({ items: state.items.map((n) => (n.id === id ? { ...n, read: true } : n)) });
++    try {
++      await markNotificationRead(id);
++    } catch {
++      load();
++    }
++  };
++
++  const markAllRead = async () => {
++    setState({ items: state.items.map((n) => ({ ...n, read: true })) });
++    try {
++      await markAllNotificationsRead();
++    } catch {
++      load();
++    }
++  };
++
++  return {
++    notifications: snapshot.items,
++    loading: snapshot.loading && !snapshot.loaded,
++    error: snapshot.error,
++    unreadCount: snapshot.items.filter((n) => !n.read).length,
++    reload: load,
++    markOneRead,
++    markAllRead,
++  };
++}
+diff --git a/src/layouts/HallAuthorityLayout.jsx b/src/layouts/HallAuthorityLayout.jsx
+index 4c050ac..75f99e4 100644
+--- a/src/layouts/HallAuthorityLayout.jsx
++++ b/src/layouts/HallAuthorityLayout.jsx
+@@ -5,6 +5,7 @@ import {
+   Building2, Menu, X, ChevronDown,
+ } from "lucide-react";
+ import { mockHallAuthority } from "../mockHallAuthorityData";
++import useNotifications from "../hooks/useNotifications";
+ 
+ const NAV_SECTIONS = [
+   { type: "single", to: "/hall-authority/dashboard", label: "Dashboard", icon: LayoutDashboard },
+@@ -120,6 +121,7 @@ function SidebarContent({ onNavigate }) {
+ 
+ export default function HallAuthorityLayout() {
+   const [mobileOpen, setMobileOpen] = useState(false);
++  const { unreadCount } = useNotifications();
+ 
+   return (
+     <div className="flex min-h-screen bg-slate-50">
+@@ -150,6 +152,11 @@ export default function HallAuthorityLayout() {
+           <div className="ml-auto flex items-center gap-4">
+             <NavLink to="/hall-authority/notifications" className="relative rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700">
+               <Bell className="h-5 w-5" />
++              {unreadCount > 0 && (
++                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
++                  {unreadCount}
++                </span>
++              )}
+             </NavLink>
+             <div className="h-8 w-px bg-slate-200" />
+             <NavLink to="/hall-authority/profile" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-slate-50">
+diff --git a/src/layouts/MaintenanceLayout.jsx b/src/layouts/MaintenanceLayout.jsx
+index e2cd410..f51d879 100644
+--- a/src/layouts/MaintenanceLayout.jsx
++++ b/src/layouts/MaintenanceLayout.jsx
+@@ -10,6 +10,7 @@ import {
+   X,
+   Clock3,
+ } from "lucide-react";
++import useNotifications from "../hooks/useNotifications";
+ import { mockWorker } from "../mockMaintenanceData";
+ 
+ const NAV_ITEMS = [
+@@ -36,6 +37,7 @@ const NAV_ITEMS = [
+ ];
+ 
+ function SidebarContent({ onNavigate }) {
++  const { unreadCount } = useNotifications();
+   return (
+     <div className="flex h-full flex-col">
+       
+@@ -77,6 +79,11 @@ function SidebarContent({ onNavigate }) {
+             >
+               <Icon className="h-4 w-4" />
+               {item.label}
++              {item.label === "Notifications" && unreadCount > 0 && (
++                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-semibold text-white">
++                  {unreadCount}
++                </span>
++              )}
+             </NavLink>
+           );
+         })}
+diff --git a/src/layouts/StudentLayout.jsx b/src/layouts/StudentLayout.jsx
+index fe3838b..b193fb8 100644
+--- a/src/layouts/StudentLayout.jsx
++++ b/src/layouts/StudentLayout.jsx
+@@ -15,7 +15,7 @@ import {
+ 
+ import { getMyProfile } from "../api/profileApi";
+ import useFetch from "../hooks/useFetch";
+-import { mockNotifications } from "../mockStudentData";
++import useNotifications from "../hooks/useNotifications";
+ 
+ const NAV_ITEMS = [
+   { to: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
+@@ -26,6 +26,7 @@ const NAV_ITEMS = [
+ ];
+ 
+ function SidebarContent({ onNavigate }) {
++  const { unreadCount } = useNotifications();
+   const navigate = useNavigate();
+ 
+   const handleLogout = () => {
+@@ -69,12 +70,11 @@ function SidebarContent({ onNavigate }) {
+             >
+               <Icon className="h-4 w-4 shrink-0" />
+               <span>{item.label}</span>
+-              {item.label === "Notifications" &&
+-                mockNotifications.filter((n) => !n.read).length > 0 && (
+-                  <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-600">
+-                    {mockNotifications.filter((n) => !n.read).length}
+-                  </span>
+-                )}
++              {item.label === "Notifications" && unreadCount > 0 && (
++                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-600">
++                  {unreadCount}
++                </span>
++              )}
+             </NavLink>
+           );
+         })}
+@@ -101,7 +101,7 @@ export default function StudentLayout() {
+   const displayName = profile?.full_name || "Student";
+   const firstLetter = displayName ? displayName[0].toUpperCase() : "S";
+ 
+-  const unreadCount = mockNotifications.filter((notification) => !notification.read).length;
++  const { unreadCount } = useNotifications();
+ 
+   return (
+     <div className="flex min-h-screen bg-slate-50">
+diff --git a/src/pages/hall-authority/ComplaintDetailsPage.jsx b/src/pages/hall-authority/ComplaintDetailsPage.jsx
+index c328f49..11fd6f9 100644
+--- a/src/pages/hall-authority/ComplaintDetailsPage.jsx
++++ b/src/pages/hall-authority/ComplaintDetailsPage.jsx
+@@ -2,7 +2,8 @@ import React, { useState } from "react";
+ import { useParams, Link } from "react-router-dom";
+ import { ArrowLeft, UserCog, Ban, Clock, X, Phone, Wrench, CheckCircle2, User } from "lucide-react";
+ 
+-import { getComplaintDetails, getMaintenanceStaff, assignWork } from "../../api/hallAuthorityApi";
++import { getComplaintDetails, getMaintenanceStaff, assignWork, rejectComplaint } from "../../api/hallAuthorityApi";
++import RejectComplaintModal from "../../components/hall-authority/RejectComplaintModal";
+ import useFetch from "../../hooks/useFetch";
+ import StatusBadge from "../../components/common/Badge/StatusBadge";
+ import PriorityBadge from "../../components/common/Badge/PriorityBadge";
+@@ -144,6 +145,7 @@ export default function ComplaintDetailsPage() {
+   const { data: staffList, loading: staffLoading } = useFetch(() => getMaintenanceStaff(), []);
+   
+   const [showAssignModal, setShowAssignModal] = useState(false);
++  const [showRejectModal, setShowRejectModal] = useState(false);
+ 
+   if (error) return <ErrorState message={error} onRetry={reload} />;
+   if (loading || staffLoading || !complaint) return <Loader label="Loading details..." />;
+@@ -160,6 +162,17 @@ export default function ComplaintDetailsPage() {
+     }
+   };
+ 
++  const handleReject = async (_id, reason) => {
++    try {
++      await rejectComplaint(complaint.id, reason);
++      toast?.showToast("Complaint rejected. The student has been notified.", "success");
++      setShowRejectModal(false);
++      reload();
++    } catch (err) {
++      alert("ERROR: " + (err.message || "Failed to reject complaint."));
++    }
++  };
++
+   return (
+     <div className="mx-auto max-w-3xl space-y-5">
+       <Link to="/hall-authority/complaints" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
+@@ -202,7 +215,10 @@ export default function ComplaintDetailsPage() {
+       {(complaint.status === "Pending" || complaint.status === "Assigned") && (
+         <div className="flex justify-end gap-3">
+           {complaint.status === "Pending" && (
+-            <button className="flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50">
++            <button
++              onClick={() => setShowRejectModal(true)}
++              className="flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50"
++            >
+               <Ban className="h-4 w-4" /> Reject
+             </button>
+           )}
+@@ -234,6 +250,14 @@ export default function ComplaintDetailsPage() {
+         </div>
+       </div>
+ 
++      {showRejectModal && (
++        <RejectComplaintModal
++          complaint={{ ...complaint, id: complaint.complaint_code || complaint.id }}
++          onReject={handleReject}
++          onClose={() => setShowRejectModal(false)}
++        />
++      )}
++
+       {showAssignModal && (
+         <LocalAssignModal
+           complaint={complaint}
+diff --git a/src/pages/hall-authority/HallAuthorityNotificationsPage.jsx b/src/pages/hall-authority/HallAuthorityNotificationsPage.jsx
+index 30ddae7..071b497 100644
+--- a/src/pages/hall-authority/HallAuthorityNotificationsPage.jsx
++++ b/src/pages/hall-authority/HallAuthorityNotificationsPage.jsx
+@@ -1,10 +1,11 @@
+ import React, { useState } from "react";
+ import { Link } from "react-router-dom";
+ import { Inbox, Flame, CheckCircle2, PauseCircle, RotateCcw, UserCheck, AlertTriangle, Bell as BellIcon } from "lucide-react";
+-import { mockHallNotifications as initialNotifications } from "../../mockHallAuthorityData";
++import useNotifications from "../../hooks/useNotifications";
++import Loader from "../../components/common/Loader";
+ 
+ /* ------------------------------------------------------------------
+-   HallMate — Notifications (Hall Authority) (FRONTEND-ONLY)
++   HallMate — Notifications (Hall Authority) 
+    ------------------------------------------------------------------
+    FR-HA-10. Same pattern as StudentNotificationsPage.jsx.
+ ------------------------------------------------------------------- */
+@@ -23,7 +24,7 @@ const TYPE_CONFIG = {
+ const TABS = ["All", "Unread", "Read"];
+ 
+ export default function HallAuthorityNotificationsPage() {
+-  const [notifications, setNotifications] = useState(initialNotifications);
++  const { notifications, loading, error, markAllRead, markOneRead } = useNotifications();
+   const [activeTab, setActiveTab] = useState("All");
+ 
+   const unreadCount = notifications.filter((n) => !n.read).length;
+@@ -31,11 +32,11 @@ export default function HallAuthorityNotificationsPage() {
+ 
+   const filtered = notifications.filter((n) => (activeTab === "Unread" ? !n.read : activeTab === "Read" ? n.read : true));
+ 
+-  const markAllRead = () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+-  const markOneRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
++  if (loading) return <Loader label="Loading notifications..." />;
+ 
+   return (
+     <div className="space-y-5">
++      {error && <p className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</p>}
+       <div className="flex items-center justify-between">
+         <div>
+           <h1 className="text-xl font-bold text-slate-900">Notifications</h1>
+@@ -73,8 +74,6 @@ export default function HallAuthorityNotificationsPage() {
+               const Icon = config.icon;
+               const link = n.relatedComplaintId
+                 ? `/hall-authority/complaints/${n.relatedComplaintId}`
+-                : n.relatedWorkOrderId
+-                ? `/hall-authority/work-orders/${n.relatedWorkOrderId}`
+                 : "#";
+               return (
+                 <Link key={n.id} to={link} onClick={() => markOneRead(n.id)} className={`flex items-start gap-3 p-4 transition hover:bg-slate-50 ${!n.read ? "bg-indigo-50/40" : ""}`}>
+diff --git a/src/pages/maintenance/MaintenanceNotificationsPage.jsx b/src/pages/maintenance/MaintenanceNotificationsPage.jsx
+index 8ac0c2b..4931e2a 100644
+--- a/src/pages/maintenance/MaintenanceNotificationsPage.jsx
++++ b/src/pages/maintenance/MaintenanceNotificationsPage.jsx
+@@ -1,11 +1,12 @@
+ import React, { useState } from "react";
+ import { Link } from "react-router-dom";
+-import { ClipboardList, TrendingUp, MessageSquare } from "lucide-react";
+-import { mockWorkerNotifications as initialNotifications } from "../../mockMaintenanceData";
++import { ClipboardList, TrendingUp, MessageSquare, Undo2 } from "lucide-react";
++import useNotifications from "../../hooks/useNotifications";
++import Loader from "../../components/common/Loader";
+ import SettingsTabs from "../../components/admin/SettingsTabs";
+ 
+ /* ------------------------------------------------------------------
+-   HallMate — Maintenance Notifications (FRONTEND-ONLY)
++   HallMate — Maintenance Notifications 
+    ------------------------------------------------------------------
+    Covers requirement 9: notify Maintenance Staff when a new work
+    order is assigned (plus priority changes / new instructions, since
+@@ -17,7 +18,8 @@ const TYPE_CONFIG = {
+   default: { icon: ClipboardList, bg: "bg-sky-100", color: "text-sky-600" },
+ };
+ 
+-function iconFor(title) {
++function iconFor(title, type) {
++  if (type === "taskRemoved") return { icon: Undo2, bg: "bg-rose-100", color: "text-rose-600" };
+   if (title.includes("Priority")) return { icon: TrendingUp, bg: "bg-amber-100", color: "text-amber-600" };
+   if (title.includes("Instruction")) return { icon: MessageSquare, bg: "bg-indigo-100", color: "text-indigo-600" };
+   return { icon: ClipboardList, bg: "bg-sky-100", color: "text-sky-600" };
+@@ -36,7 +38,7 @@ function relativeTime(timestamp) {
+ const TABS = ["All", "Unread", "Read"];
+ 
+ export default function MaintenanceNotificationsPage() {
+-  const [notifications, setNotifications] = useState(initialNotifications);
++  const { notifications, loading, error, markOneRead } = useNotifications();
+   const [activeTab, setActiveTab] = useState("All");
+ 
+   const unreadCount = notifications.filter((n) => !n.read).length;
+@@ -49,10 +51,11 @@ export default function MaintenanceNotificationsPage() {
+     return true;
+   });
+ 
+-  const markOneRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
++  if (loading) return <Loader label="Loading notifications..." />;
+ 
+   return (
+     <div className="space-y-5">
++      {error && <p className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</p>}
+       <div>
+         <h1 className="text-xl font-bold text-slate-900">Notifications</h1>
+         <p className="text-sm text-slate-500">Updates about your assigned work orders</p>
+@@ -66,12 +69,12 @@ export default function MaintenanceNotificationsPage() {
+         ) : (
+           <div className="divide-y divide-slate-100">
+             {filtered.map((n) => {
+-              const config = iconFor(n.title);
++              const config = iconFor(n.title, n.type);
+               const Icon = config.icon;
+               return (
+                 <Link
+                   key={n.id}
+-                  to={`/maintenance/tasks/${n.workOrderId}`}
++                  to={n.relatedComplaintId ? `/maintenance/tasks/${n.relatedComplaintId}` : "#"}
+                   onClick={() => markOneRead(n.id)}
+                   className={`flex items-start gap-3 p-4 transition hover:bg-slate-50 ${!n.read ? "bg-indigo-50/40" : ""}`}
+                 >
+diff --git a/src/pages/student/ComplaintDetailsPage.jsx b/src/pages/student/ComplaintDetailsPage.jsx
+index f2a69ca..5163214 100644
+--- a/src/pages/student/ComplaintDetailsPage.jsx
++++ b/src/pages/student/ComplaintDetailsPage.jsx
+@@ -100,7 +100,11 @@ export default function ComplaintDetailsPage() {
+                 <span className="h-2 w-2 rounded-full bg-emerald-600" />
+               </span>
+               <p className="text-sm font-medium text-slate-800">Status Updated: {complaint.status}</p>
+-              <p className="mt-0.5 text-xs text-slate-500">Being handled by the hall authority.</p>
++              <p className="mt-0.5 text-xs text-slate-500">
++                {complaint.status === "Rejected" && complaint.rejection_reason
++                  ? `Reason: ${complaint.rejection_reason}`
++                  : "Being handled by the hall authority."}
++              </p>
+             </div>
+           )}
+         </div>
+diff --git a/src/pages/student/StudentNotificationsPage.jsx b/src/pages/student/StudentNotificationsPage.jsx
+index e480259..aa595dd 100644
+--- a/src/pages/student/StudentNotificationsPage.jsx
++++ b/src/pages/student/StudentNotificationsPage.jsx
+@@ -1,18 +1,18 @@
+ import React, { useState } from "react";
+ import { Link } from "react-router-dom";
+-import { CheckCircle2, UserCheck, Wrench, RotateCcw, MessageCircle, Bell as BellIcon } from "lucide-react";
+-import { mockNotifications as initialNotifications } from "../../mockStudentData";
++import { CheckCircle2, UserCheck, Wrench, RotateCcw, MessageCircle, Ban, Bell as BellIcon } from "lucide-react";
++import useNotifications from "../../hooks/useNotifications";
++import Loader from "../../components/common/Loader";
+ 
+ /* ------------------------------------------------------------------
+-   HallMate — Notifications (FRONTEND-ONLY)
++   HallMate — Notifications 
+    ------------------------------------------------------------------
+-   Local state seeded from mockNotifications so "Mark all as read"
+-   and per-item read toggling actually work in the demo, even though
+-   nothing persists after a refresh yet.
++   Real data: GET /api/notifications (useNotifications hook).
+ ------------------------------------------------------------------- */
+ 
+ const TYPE_CONFIG = {
+   assigned: { icon: UserCheck, bg: "bg-sky-100", color: "text-sky-600" },
++  rejected: { icon: Ban, bg: "bg-rose-100", color: "text-rose-600" },
+   progress: { icon: Wrench, bg: "bg-amber-100", color: "text-amber-600" },
+   resolved: { icon: CheckCircle2, bg: "bg-emerald-100", color: "text-emerald-600" },
+   reopened: { icon: RotateCcw, bg: "bg-rose-100", color: "text-rose-600" },
+@@ -33,7 +33,7 @@ function relativeTime(timestamp) {
+ const TABS = ["All", "Unread", "Read"];
+ 
+ export default function StudentNotificationsPage() {
+-  const [notifications, setNotifications] = useState(initialNotifications);
++  const { notifications, loading, error, markAllRead, markOneRead } = useNotifications();
+   const [activeTab, setActiveTab] = useState("All");
+ 
+   const unreadCount = notifications.filter((n) => !n.read).length;
+@@ -45,16 +45,12 @@ export default function StudentNotificationsPage() {
+     return true;
+   });
+ 
+-  const markAllRead = () => {
+-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+-  };
+ 
+-  const markOneRead = (id) => {
+-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+-  };
++  if (loading) return <Loader label="Loading notifications..." />;
+ 
+   return (
+     <div className="space-y-5">
++      {error && <p className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</p>}
+       {/* Header */}
+       <div className="flex items-center justify-between">
+         <div>

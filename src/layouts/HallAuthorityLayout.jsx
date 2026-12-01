@@ -5,6 +5,7 @@ import {
   Building2, Menu, X, ChevronDown,
 } from "lucide-react";
 import { mockHallAuthority } from "../mockHallAuthorityData";
+import useNotifications from "../hooks/useNotifications";
 
 const NAV_SECTIONS = [
   { type: "single", to: "/hall-authority/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -120,6 +121,7 @@ function SidebarContent({ onNavigate }) {
 
 export default function HallAuthorityLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { unreadCount } = useNotifications();
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -150,6 +152,11 @@ export default function HallAuthorityLayout() {
           <div className="ml-auto flex items-center gap-4">
             <NavLink to="/hall-authority/notifications" className="relative rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700">
               <Bell className="h-5 w-5" />
+              {unreadCount > 0 && (
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
             </NavLink>
             <div className="h-8 w-px bg-slate-200" />
             <NavLink to="/hall-authority/profile" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-slate-50">

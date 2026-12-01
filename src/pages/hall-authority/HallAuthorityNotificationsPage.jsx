@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Inbox, Flame, CheckCircle2, PauseCircle, RotateCcw, UserCheck, AlertTriangle, Bell as BellIcon } from "lucide-react";
-import { mockHallNotifications as initialNotifications } from "../../mockHallAuthorityData";
+import useNotifications from "../../hooks/useNotifications";
+import Loader from "../../components/common/Loader";
 
 /* ------------------------------------------------------------------
-   HallMate — Notifications (Hall Authority) (FRONTEND-ONLY)
+   HallMate — Notifications (Hall Authority) 
    ------------------------------------------------------------------
    FR-HA-10. Same pattern as StudentNotificationsPage.jsx.
 ------------------------------------------------------------------- */
@@ -23,7 +24,7 @@ const TYPE_CONFIG = {
 const TABS = ["All", "Unread", "Read"];
 
 export default function HallAuthorityNotificationsPage() {
-  const [notifications, setNotifications] = useState(initialNotifications);
+  const { notifications, loading, error, markAllRead, markOneRead } = useNotifications();
   const [activeTab, setActiveTab] = useState("All");
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -31,11 +32,11 @@ export default function HallAuthorityNotificationsPage() {
 
   const filtered = notifications.filter((n) => (activeTab === "Unread" ? !n.read : activeTab === "Read" ? n.read : true));
 
-  const markAllRead = () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  const markOneRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  if (loading) return <Loader label="Loading notifications..." />;
 
   return (
     <div className="space-y-5">
+      {error && <p className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</p>}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Notifications</h1>
@@ -73,8 +74,6 @@ export default function HallAuthorityNotificationsPage() {
               const Icon = config.icon;
               const link = n.relatedComplaintId
                 ? `/hall-authority/complaints/${n.relatedComplaintId}`
-                : n.relatedWorkOrderId
-                ? `/hall-authority/work-orders/${n.relatedWorkOrderId}`
                 : "#";
               return (
                 <Link key={n.id} to={link} onClick={() => markOneRead(n.id)} className={`flex items-start gap-3 p-4 transition hover:bg-slate-50 ${!n.read ? "bg-indigo-50/40" : ""}`}>

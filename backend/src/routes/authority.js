@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { pool } from "../config/db.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import HttpError from "../utils/HttpError.js";
+import { notifyUser } from "../utils/notify.js";
 
 const router = Router();
 
@@ -77,27 +79,102 @@ router.get(
   })
 );
 
+// Assign / reassign: Student + notun Staff (+ ager Staff reassign hole) notification pabe
 router.patch(
   "/complaints/:id/assign",
   asyncHandler(async (req, res) => {
-    try {
-      const { staffId, instructions, expectedCompletion } = req.body;
-      
-    
-      console.log("Assigning:", { staffId, instructions, expectedCompletion, complaintId: req.params.id });
+    const { staffId, instructions, expectedCompletion } = req.body;
+    if (!staffId) throw new HttpError(400, "Please select a staff member.");
 
-      await pool.query(
-        `UPDATE complaints 
-         SET assigned_staff_id = ?, assignment_instructions = ?, expected_completion = ?, status = 'Assigned' 
-         WHERE id = ? AND hall_id = ?`,
-        [staffId, instructions, expectedCompletion, req.params.id, req.user.hall_id]
-      );
-      
-      res.json({ message: "Work assigned successfully" });
-    } catch (error) {
-      console.error("ASSIGN ERROR:", error.message);
-      res.status(500).json({ message: error.message });
+    const [complaints] = await pool.query(
+      "SELECT * FROM complaints WHERE id = ? AND hall_id = ?",
+      [req.params.id, req.user.hall_id]
+    );
+    const complaint = complaints[0];
+    if (!complaint) throw new HttpError(404, "Complaint not found.");
+    if (!["Pending", "Assigned", "Reopened"].includes(complaint.status)) {
+      throw new HttpError(400, `A ${complaint.status} complaint can't be assigned.`);
     }
+
+    const [staffRows] = await pool.query(
+      "SELECT id, full_name FROM users WHERE id = ? AND role = 'Maintenance Staff' AND status = 'Active'",
+      [staffId]
+    );
+    const staff = staffRows[0];
+    if (!staff) throw new HttpError(400, "Selected staff member is not available.");
+
+    await pool.query(
+      `UPDATE complaints
+       SET assigned_staff_id = ?, assignment_instructions = ?, expected_completion = ?, status = 'Assigned'
+       WHERE id = ?`,
+      [staff.id, instructions || null, expectedCompletion || null, complaint.id]
+    );
+
+    const code = complaint.complaint_code;
+    const due = expectedCompletion ? ` Expected completion: ${String(expectedCompletion).split("T")[0]}.` : "";
+
+    // 1) Student ke: kon staff assign hoilo
+    await notifyUser(complaint.student_id, {
+      type: "assigned",
+      title: "Staff assigned to your complaint",
+      message: `${req.user.full_name} assigned ${staff.full_name} to "${complaint.title}" (${code}).`,
+      complaintId: complaint.id,
+    });
+
+    // 2) Staff ke: ki kaj
+    await notifyUser(staff.id, {
+      type: "newTask",
+      title: "New work order assigned",
+      message:
+        `You have been assigned "${complaint.title}" (${code}, ${complaint.priority} priority).` +
+        `${due}${instructions ? ` Instructions: ${instructions}` : ""}`,
+      complaintId: complaint.id,
+    });
+
+    // 3) Reassign hole ager staff ke janiye dao
+    if (complaint.assigned_staff_id && complaint.assigned_staff_id !== staff.id) {
+      await notifyUser(complaint.assigned_staff_id, {
+        type: "taskRemoved",
+        title: "Work order reassigned",
+        message: `"${complaint.title}" (${code}) was reassigned to another staff member.`,
+        complaintId: complaint.id,
+      });
+    }
+
+    res.json({ message: "Work assigned successfully" });
+  })
+);
+
+// Reject: Student reason shoho notification pabe
+router.patch(
+  "/complaints/:id/reject",
+  asyncHandler(async (req, res) => {
+    const reason = String(req.body.reason || "").trim();
+    if (!reason) throw new HttpError(400, "Please provide a reason for rejection.");
+
+    const [complaints] = await pool.query(
+      "SELECT * FROM complaints WHERE id = ? AND hall_id = ?",
+      [req.params.id, req.user.hall_id]
+    );
+    const complaint = complaints[0];
+    if (!complaint) throw new HttpError(404, "Complaint not found.");
+    if (complaint.status !== "Pending") {
+      throw new HttpError(400, "Only pending complaints can be rejected.");
+    }
+
+    await pool.query(
+      "UPDATE complaints SET status = 'Rejected', rejection_reason = ? WHERE id = ?",
+      [reason.slice(0, 500), complaint.id]
+    );
+
+    await notifyUser(complaint.student_id, {
+      type: "rejected",
+      title: "Your complaint was rejected",
+      message: `"${complaint.title}" (${complaint.complaint_code}) was rejected. Reason: ${reason}`,
+      complaintId: complaint.id,
+    });
+
+    res.json({ message: "Complaint rejected" });
   })
 );
 

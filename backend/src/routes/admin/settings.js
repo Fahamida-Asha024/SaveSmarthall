@@ -41,7 +41,7 @@ router.put(
         minPasswordLength: int(account, "minPasswordLength", 6, 64, "Minimum password length"),
         requireEmailVerification: bool(account, "requireEmailVerification"),
         autoActivateAccounts: bool(account, "autoActivateAccounts"),
-        sessionTimeoutMinutes: int(account, "sessionTimeoutMinutes", 5, 1440, "Session timeout"),
+        sessionTimeoutMinutes: int(account, "sessionTimeoutMinutes", 5, 10080, "Session timeout"),
       },
       notification: {
         emailNotifications: bool(notification, "emailNotifications"),

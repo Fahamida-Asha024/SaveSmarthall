@@ -107,3 +107,18 @@ CREATE TABLE IF NOT EXISTS complaints (
   CONSTRAINT fk_complaints_hall FOREIGN KEY (hall_id) REFERENCES halls(id) ON DELETE SET NULL,
   CONSTRAINT fk_complaints_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE SET NULL
 );
+
+-- Notification (Student / Hall Authority / Maintenance Staff). Details: sql/notifications.sql
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  type VARCHAR(30) NOT NULL,
+  title VARCHAR(150) NOT NULL,
+  message VARCHAR(500) NOT NULL,
+  complaint_id INT UNSIGNED NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_un_user (user_id, is_read, created_at),
+  CONSTRAINT fk_un_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_un_complaint FOREIGN KEY (complaint_id) REFERENCES complaints(id) ON DELETE CASCADE
+);

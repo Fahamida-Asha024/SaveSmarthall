@@ -63,7 +63,7 @@ async function run() {
   await connectDB();
 
   await pool.query("SET FOREIGN_KEY_CHECKS = 0");
-  for (const t of ["complaints", "audit_logs", "admin_notifications", "notification_events", "settings",
+  for (const t of ["user_notifications", "complaints", "audit_logs", "admin_notifications", "notification_events", "settings",
                    "role_permissions", "config_items", "users", "halls"]) {
     await pool.query(`TRUNCATE TABLE ${t}`);
   }

@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
     minPasswordLength: 8,
     requireEmailVerification: true,
     autoActivateAccounts: false,
-    sessionTimeoutMinutes: 60,
+    sessionTimeoutMinutes: 10080,
   },
   notification: { emailNotifications: true, inAppNotifications: true },
 };
