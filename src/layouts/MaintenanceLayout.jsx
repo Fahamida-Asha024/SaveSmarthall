@@ -10,6 +10,7 @@ import {
   X,
   Clock3,
 } from "lucide-react";
+import useNotifications from "../hooks/useNotifications";
 import { mockWorker } from "../mockMaintenanceData";
 
 const NAV_ITEMS = [
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
 ];
 
 function SidebarContent({ onNavigate }) {
+  const { unreadCount } = useNotifications();
   return (
     <div className="flex h-full flex-col">
       
@@ -77,6 +79,11 @@ function SidebarContent({ onNavigate }) {
             >
               <Icon className="h-4 w-4" />
               {item.label}
+              {item.label === "Notifications" && unreadCount > 0 && (
+                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-semibold text-white">
+                  {unreadCount}
+                </span>
+              )}
             </NavLink>
           );
         })}

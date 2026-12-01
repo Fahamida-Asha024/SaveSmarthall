@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, UserCog, Ban, Clock, X, Phone, Wrench, CheckCircle2, User } from "lucide-react";
 
-import { getComplaintDetails, getMaintenanceStaff, assignWork } from "../../api/hallAuthorityApi";
+import { getComplaintDetails, getMaintenanceStaff, assignWork, rejectComplaint } from "../../api/hallAuthorityApi";
+import RejectComplaintModal from "../../components/hall-authority/RejectComplaintModal";
 import useFetch from "../../hooks/useFetch";
 import StatusBadge from "../../components/common/Badge/StatusBadge";
 import PriorityBadge from "../../components/common/Badge/PriorityBadge";
@@ -144,6 +145,7 @@ export default function ComplaintDetailsPage() {
   const { data: staffList, loading: staffLoading } = useFetch(() => getMaintenanceStaff(), []);
   
   const [showAssignModal, setShowAssignModal] = useState(false);
+  const [showRejectModal, setShowRejectModal] = useState(false);
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (loading || staffLoading || !complaint) return <Loader label="Loading details..." />;
@@ -157,6 +159,17 @@ export default function ComplaintDetailsPage() {
     } catch (err) {
       
       alert("ERROR: " + (err.message || "Failed to assign work."));
+    }
+  };
+
+  const handleReject = async (_id, reason) => {
+    try {
+      await rejectComplaint(complaint.id, reason);
+      toast?.showToast("Complaint rejected. The student has been notified.", "success");
+      setShowRejectModal(false);
+      reload();
+    } catch (err) {
+      alert("ERROR: " + (err.message || "Failed to reject complaint."));
     }
   };
 
@@ -202,7 +215,10 @@ export default function ComplaintDetailsPage() {
       {(complaint.status === "Pending" || complaint.status === "Assigned") && (
         <div className="flex justify-end gap-3">
           {complaint.status === "Pending" && (
-            <button className="flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50">
+            <button
+              onClick={() => setShowRejectModal(true)}
+              className="flex items-center gap-2 rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-medium text-rose-600 hover:bg-rose-50"
+            >
               <Ban className="h-4 w-4" /> Reject
             </button>
           )}
@@ -233,6 +249,14 @@ export default function ComplaintDetailsPage() {
           </div>
         </div>
       </div>
+
+      {showRejectModal && (
+        <RejectComplaintModal
+          complaint={{ ...complaint, id: complaint.complaint_code || complaint.id }}
+          onReject={handleReject}
+          onClose={() => setShowRejectModal(false)}
+        />
+      )}
 
       {showAssignModal && (
         <LocalAssignModal

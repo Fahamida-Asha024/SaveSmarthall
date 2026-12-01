@@ -1,9 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, X } from "lucide-react";
-import { submitComplaint } from "../../api/studentApi"; // রিয়েল API
+import { Check, X, ImagePlus } from "lucide-react";
+import { submitComplaint } from "../../api/studentApi";
 
-// ড্রপডাউন অপশনগুলো (পরে চাইলে ডাটাবেস থেকেও আনা যাবে)
 const CATEGORIES = ["Electrical", "Plumbing", "Internet", "Cleaning", "Furniture", "Dining", "Security", "Environment", "Other"];
 const PRIORITIES = ["Low", "Medium", "High", "Emergency"];
 
@@ -14,6 +13,10 @@ const PRIORITY_DOT = {
   Emergency: "bg-rose-600",
 };
 
+const MAX_IMAGES = 4;
+const MAX_SIZE = 5 * 1024 * 1024;
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 export default function SubmitComplaintPage() {
   const navigate = useNavigate();
 
@@ -23,14 +26,57 @@ export default function SubmitComplaintPage() {
     description: "",
     priority: "Medium",
   });
-  
+
+  const [images, setImages] = useState([]);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [submittedComplaint, setSubmittedComplaint] = useState(null);
 
+  const fileRef = useRef(null);
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+
+  useEffect(
+    () => () => imagesRef.current.forEach((i) => URL.revokeObjectURL(i.preview)),
+    []
+  );
+
   const update = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => ({ ...e, [key]: undefined }));
+  };
+
+  const handleImages = (e) => {
+    const picked = Array.from(e.target.files);
+    e.target.value = "";
+
+    const next = [...images];
+    let message;
+
+    for (const file of picked) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        message = "Only JPG, PNG or WEBP images are allowed.";
+        continue;
+      }
+      if (file.size > MAX_SIZE) {
+        message = `${file.name} is larger than 5 MB.`;
+        continue;
+      }
+      if (next.length >= MAX_IMAGES) {
+        message = `You can add up to ${MAX_IMAGES} images.`;
+        break;
+      }
+      next.push({ file, preview: URL.createObjectURL(file) });
+    }
+
+    setImages(next);
+    setErrors((er) => ({ ...er, images: message }));
+  };
+
+  const removeImage = (index) => {
+    URL.revokeObjectURL(images[index].preview);
+    setImages(images.filter((_, i) => i !== index));
+    setErrors((er) => ({ ...er, images: undefined }));
   };
 
   const handleSubmit = async (e) => {
@@ -47,12 +93,10 @@ export default function SubmitComplaintPage() {
 
     setLoading(true);
     try {
-      // রিয়েল ব্যাকএন্ডে ডেটা পাঠানো
-      const response = await submitComplaint(form);
-      
-      // সফল হলে সাকসেস স্ক্রিন দেখানো
+      const response = await submitComplaint({ ...form, images: images.map((i) => i.file) });
+
       setSubmittedComplaint({
-        id: response.code, // ব্যাকএন্ড থেকে আসা কমপ্লেইন কোড (CMP-2026-XXXX)
+        id: response.code,
         ...form,
         status: "Pending",
       });
@@ -65,7 +109,6 @@ export default function SubmitComplaintPage() {
 
   const handleCancel = () => navigate("/student/dashboard");
 
-  // সাকসেস স্ক্রিন
   if (submittedComplaint) {
     return (
       <div className="mx-auto max-w-lg py-10 text-center">
@@ -116,7 +159,6 @@ export default function SubmitComplaintPage() {
     );
   }
 
-  // মেইন ফর্ম
   return (
     <div className="space-y-5">
       <div>
@@ -176,21 +218,69 @@ export default function SubmitComplaintPage() {
             </div>
           </div>
 
-          <div className="space-y-5">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                Description <span className="text-rose-500">*</span>
-              </label>
+          <div>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              Description <span className="text-rose-500">*</span>
+            </label>
+
+            <div
+              className={`rounded-lg border bg-white transition
+                ${errors.description ? "border-rose-400 focus-within:ring-2 focus-within:ring-rose-200" : "border-slate-300 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100"}`}
+            >
               <textarea
                 value={form.description}
                 onChange={(e) => update("description", e.target.value)}
                 rows={6}
                 placeholder="Describe the issue in detail..."
-                className={`w-full resize-none rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition
-                  ${errors.description ? "border-rose-400 focus:ring-2 focus:ring-rose-200" : "border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"}`}
+                className="w-full resize-none rounded-t-lg bg-transparent px-3 py-2.5 text-sm text-slate-900 outline-none"
               />
-              {errors.description && <p className="mt-1.5 text-sm text-rose-600">{errors.description}</p>}
+
+              {images.length > 0 && (
+                <div className="flex flex-wrap gap-3 px-3 pb-3">
+                  {images.map((img, index) => (
+                    <div key={img.preview} className="relative h-16 w-16">
+                      <img
+                        src={img.preview}
+                        alt=""
+                        className="h-16 w-16 rounded-lg border border-slate-200 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeImage(index)}
+                        className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-600"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="border-t border-slate-100 px-3 py-3">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  className="hidden"
+                  onChange={handleImages}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current.click()}
+                  disabled={images.length >= MAX_IMAGES}
+                  className="inline-flex items-center gap-2.5 rounded-xl bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white">
+                    <ImagePlus className="h-4 w-4" />
+                  </span>
+                  Add photos
+                </button>
+              </div>
             </div>
+
+            {errors.description && <p className="mt-1.5 text-sm text-rose-600">{errors.description}</p>}
+            {errors.images && <p className="mt-1.5 text-sm text-rose-600">{errors.images}</p>}
           </div>
         </div>
 

@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { ClipboardList, TrendingUp, MessageSquare } from "lucide-react";
-import { mockWorkerNotifications as initialNotifications } from "../../mockMaintenanceData";
+import { ClipboardList, TrendingUp, MessageSquare, Undo2 } from "lucide-react";
+import useNotifications from "../../hooks/useNotifications";
+import Loader from "../../components/common/Loader";
 import SettingsTabs from "../../components/admin/SettingsTabs";
 
 /* ------------------------------------------------------------------
-   HallMate — Maintenance Notifications (FRONTEND-ONLY)
+   HallMate — Maintenance Notifications 
    ------------------------------------------------------------------
    Covers requirement 9: notify Maintenance Staff when a new work
    order is assigned (plus priority changes / new instructions, since
@@ -17,7 +18,8 @@ const TYPE_CONFIG = {
   default: { icon: ClipboardList, bg: "bg-sky-100", color: "text-sky-600" },
 };
 
-function iconFor(title) {
+function iconFor(title, type) {
+  if (type === "taskRemoved") return { icon: Undo2, bg: "bg-rose-100", color: "text-rose-600" };
   if (title.includes("Priority")) return { icon: TrendingUp, bg: "bg-amber-100", color: "text-amber-600" };
   if (title.includes("Instruction")) return { icon: MessageSquare, bg: "bg-indigo-100", color: "text-indigo-600" };
   return { icon: ClipboardList, bg: "bg-sky-100", color: "text-sky-600" };
@@ -36,7 +38,7 @@ function relativeTime(timestamp) {
 const TABS = ["All", "Unread", "Read"];
 
 export default function MaintenanceNotificationsPage() {
-  const [notifications, setNotifications] = useState(initialNotifications);
+  const { notifications, loading, error, markOneRead } = useNotifications();
   const [activeTab, setActiveTab] = useState("All");
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -49,10 +51,11 @@ export default function MaintenanceNotificationsPage() {
     return true;
   });
 
-  const markOneRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  if (loading) return <Loader label="Loading notifications..." />;
 
   return (
     <div className="space-y-5">
+      {error && <p className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</p>}
       <div>
         <h1 className="text-xl font-bold text-slate-900">Notifications</h1>
         <p className="text-sm text-slate-500">Updates about your assigned work orders</p>
@@ -66,12 +69,12 @@ export default function MaintenanceNotificationsPage() {
         ) : (
           <div className="divide-y divide-slate-100">
             {filtered.map((n) => {
-              const config = iconFor(n.title);
+              const config = iconFor(n.title, n.type);
               const Icon = config.icon;
               return (
                 <Link
                   key={n.id}
-                  to={`/maintenance/tasks/${n.workOrderId}`}
+                  to={n.relatedComplaintId ? `/maintenance/tasks/${n.relatedComplaintId}` : "#"}
                   onClick={() => markOneRead(n.id)}
                   className={`flex items-start gap-3 p-4 transition hover:bg-slate-50 ${!n.read ? "bg-indigo-50/40" : ""}`}
                 >
