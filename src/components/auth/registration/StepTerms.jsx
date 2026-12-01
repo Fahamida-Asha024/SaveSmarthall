@@ -1,22 +1,5 @@
-
-import { useState } from "react";
-import {
-  Check,
-  FileText,
-  ShieldCheck,
-  ArrowLeft,
-  Loader2,
-} from "lucide-react";
+import { Check, FileText, ShieldCheck, ArrowLeft } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { registerStudent } from "../../../api/authApi";
-
-const hallIdMap = {
-  "Shah Paran Hall": 1,
-  "Ayesha Siddiqa Hall": 2,
-  "Bijoy 24 Hall": 3,
-  "Begum Sirajunnessa Chowdhury Hall": 4,
-  "Fatimah Tuz Zahra Hall": 5,
-};
 
 export default function StepTerms({
   formData,
@@ -25,76 +8,12 @@ export default function StepTerms({
 }) {
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  const handleCreateAccount = async (e) => {
+  const handleCreateAccount = (e) => {
     e.preventDefault();
-    setError("");
 
-    if (
-      !formData.termsAccepted ||
-      !formData.privacyAccepted ||
-      !formData.informationConfirmed
-    ) {
-      setError("Please accept all three confirmations to continue.");
-      return;
-    }
-
-    const hallId = hallIdMap[formData.hallName];
-
-    if (!hallId) {
-      setError("Please select a valid residential hall.");
-      return;
-    }
-
-    if (
-      !formData.studentId?.trim() ||
-      !formData.universityEmail?.trim() ||
-      !formData.fullName?.trim() ||
-      !formData.phone?.trim() ||
-      !formData.session?.trim() ||
-      !formData.department?.trim() ||
-      !formData.block?.trim() ||
-      !formData.roomNumber?.trim() ||
-      !formData.password
-    ) {
-      setError("Some registration information is missing. Please go back and check your details.");
-      return;
-    }
-
-    const registrationData = {
-      studentId: formData.studentId.trim(),
-      email: formData.universityEmail.trim().toLowerCase(),
-      fullName: formData.fullName.trim(),
-      password: formData.password,
-      phone: formData.phone.trim(),
-      session: formData.session,
-      department: formData.department,
-      hallId,
-      block: formData.block,
-      roomNumber: formData.roomNumber,
-    };
-
-    try {
-      setLoading(true);
-
-      await registerStudent(registrationData);
-
-      navigate("/login", {
-        replace: true,
-        state: {
-          registrationSuccess: true,
-          email: formData.universityEmail,
-        },
-      });
-    } catch (err) {
-      setError(
-        err.message || "Registration failed. Please try again."
-      );
-    } finally {
-      setLoading(false);
-    }
+    // Frontend-only.
+    // No API call or actual account creation yet.
+    navigate("/login");
   };
 
   return (
@@ -124,11 +43,10 @@ export default function StepTerms({
         <label className="flex cursor-pointer gap-3 rounded-xl border border-slate-200 p-4 transition hover:bg-slate-50">
           <input
             type="checkbox"
-            checked={Boolean(formData.termsAccepted)}
+            checked={formData.termsAccepted}
             onChange={(e) =>
               updateFormData("termsAccepted", e.target.checked)
             }
-            disabled={loading}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
           />
 
@@ -149,11 +67,10 @@ export default function StepTerms({
         <label className="flex cursor-pointer gap-3 rounded-xl border border-slate-200 p-4 transition hover:bg-slate-50">
           <input
             type="checkbox"
-            checked={Boolean(formData.privacyAccepted)}
+            checked={formData.privacyAccepted}
             onChange={(e) =>
               updateFormData("privacyAccepted", e.target.checked)
             }
-            disabled={loading}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
           />
 
@@ -174,11 +91,13 @@ export default function StepTerms({
         <label className="flex cursor-pointer gap-3 rounded-xl border border-slate-200 p-4 transition hover:bg-slate-50">
           <input
             type="checkbox"
-            checked={Boolean(formData.informationConfirmed)}
+            checked={formData.informationConfirmed}
             onChange={(e) =>
-              updateFormData("informationConfirmed", e.target.checked)
+              updateFormData(
+                "informationConfirmed",
+                e.target.checked
+              )
             }
-            disabled={loading}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
           />
 
@@ -211,17 +130,6 @@ export default function StepTerms({
           </div>
         </div>
 
-        {/* Error Message */}
-
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
-          >
-            {error}
-          </div>
-        )}
-
         {/* Buttons */}
 
         <div className="flex gap-3 pt-2">
@@ -229,8 +137,7 @@ export default function StepTerms({
           <button
             type="button"
             onClick={onBack}
-            disabled={loading}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
           >
             <ArrowLeft className="h-4 w-4" />
             Back
@@ -238,25 +145,16 @@ export default function StepTerms({
 
           <button
             type="submit"
-            disabled={loading}
-            className="inline-flex flex-[2] items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex flex-[2] items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
           >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Creating Account...
-              </>
-            ) : (
-              <>
-                <Check className="h-4 w-4" />
-                Accept & Create Account
-              </>
-            )}
+            <Check className="h-4 w-4" />
+            Accept & Create Account
           </button>
 
         </div>
 
       </form>
+
     </div>
   );
 }

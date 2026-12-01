@@ -1,5 +1,3 @@
-
-import { useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,6 +9,7 @@ import {
   User,
   ChevronDown,
 } from "lucide-react";
+import { useState } from "react";
 
 export default function StepRegistrationInfo({
   formData,
@@ -20,53 +19,19 @@ export default function StepRegistrationInfo({
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [error, setError] = useState("");
 
   const handleNext = (e) => {
     e.preventDefault();
-    setError("");
 
-    const requiredFields = [
-      ["fullName", "Full name"],
-      ["phone", "Phone number"],
-      ["session", "Session"],
-      ["department", "Department"],
-      ["hallName", "Hall"],
-      ["block", "Block"],
-      ["roomNumber", "Room number"],
-      ["password", "Password"],
-      ["confirmPassword", "Confirm password"],
-    ];
-
-    for (const [field, label] of requiredFields) {
-      if (!formData[field]?.trim()) {
-        setError(`Please enter your ${label.toLowerCase()}.`);
-        return;
-      }
-    }
-
-    if (formData.password !== formData.confirmPassword) {
-      setError("Passwords do not match.");
-      return;
-    }
-
-    if (!formData.universityEmail?.trim()) {
-      setError("University email is missing. Please go back and enter it.");
-      return;
-    }
-
-    if (!formData.studentId?.trim()) {
-      setError("Student ID is missing. Please go back and enter it.");
-      return;
-    }
-
+    // Frontend-only.
+    // No validation or backend connection yet.
     onNext();
   };
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
 
-      {/* HEADER */}
+      {/* ==================== HEADER ==================== */}
 
       <div className="mb-7">
         <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50">
@@ -85,7 +50,9 @@ export default function StepRegistrationInfo({
 
       <form onSubmit={handleNext} className="space-y-7">
 
-        {/* PERSONAL INFORMATION */}
+        {/* =========================================================
+            PERSONAL INFORMATION
+        ========================================================= */}
 
         <section>
           <div className="mb-4 border-b border-slate-100 pb-2">
@@ -97,6 +64,8 @@ export default function StepRegistrationInfo({
               Tell us a little about yourself.
             </p>
           </div>
+
+          {/* Full Name + Phone Number */}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
@@ -116,7 +85,7 @@ export default function StepRegistrationInfo({
                 <input
                   id="fullName"
                   type="text"
-                  value={formData.fullName || ""}
+                  value={formData.fullName}
                   onChange={(e) =>
                     updateFormData("fullName", e.target.value)
                   }
@@ -142,7 +111,7 @@ export default function StepRegistrationInfo({
                 <input
                   id="phone"
                   type="tel"
-                  value={formData.phone || ""}
+                  value={formData.phone}
                   onChange={(e) =>
                     updateFormData("phone", e.target.value)
                   }
@@ -155,7 +124,9 @@ export default function StepRegistrationInfo({
           </div>
         </section>
 
-        {/* ACADEMIC INFORMATION */}
+        {/* =========================================================
+            ACADEMIC INFORMATION
+        ========================================================= */}
 
         <section>
           <div className="mb-4 border-b border-slate-100 pb-2">
@@ -168,7 +139,11 @@ export default function StepRegistrationInfo({
             </p>
           </div>
 
+          {/* Session + Department */}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+            {/* Session */}
 
             <SelectField
               label="Session"
@@ -186,6 +161,8 @@ export default function StepRegistrationInfo({
               ]}
               placeholder="Select session"
             />
+
+            {/* Department */}
 
             <SelectField
               label="Department"
@@ -208,7 +185,9 @@ export default function StepRegistrationInfo({
           </div>
         </section>
 
-        {/* HALL INFORMATION */}
+        {/* =========================================================
+            HALL INFORMATION
+        ========================================================= */}
 
         <section>
           <div className="mb-4 border-b border-slate-100 pb-2">
@@ -221,7 +200,11 @@ export default function StepRegistrationInfo({
             </p>
           </div>
 
+          {/* Hall Name + Block */}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
+            {/* Hall Name */}
 
             <SelectField
               label="Hall Name"
@@ -230,14 +213,16 @@ export default function StepRegistrationInfo({
                 updateFormData("hallName", e.target.value)
               }
               options={[
-                "Shah Paran Hall",
-                "Ayesha Siddiqa Hall",
-                "Bijoy 24 Hall",
-                "Begum Sirajunnessa Chowdhury Hall",
-                "Fatimah Tuz Zahra Hall",
+                "Hall A",
+                "Hall B",
+                "Hall C",
+                "Hall D",
+                "Hall E",
               ]}
               placeholder="Select hall"
             />
+
+            {/* Block */}
 
             <SelectField
               label="Block"
@@ -255,6 +240,8 @@ export default function StepRegistrationInfo({
             />
 
           </div>
+
+          {/* Room Number — HALF WIDTH */}
 
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
 
@@ -284,7 +271,9 @@ export default function StepRegistrationInfo({
           </div>
         </section>
 
-        {/* PASSWORD */}
+        {/* =========================================================
+            PASSWORD
+        ========================================================= */}
 
         <section>
           <div className="mb-4 border-b border-slate-100 pb-2">
@@ -315,7 +304,7 @@ export default function StepRegistrationInfo({
                 <input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  value={formData.password || ""}
+                  value={formData.password}
                   onChange={(e) =>
                     updateFormData("password", e.target.value)
                   }
@@ -355,7 +344,7 @@ export default function StepRegistrationInfo({
                 <input
                   id="confirmPassword"
                   type={showConfirmPassword ? "text" : "password"}
-                  value={formData.confirmPassword || ""}
+                  value={formData.confirmPassword}
                   onChange={(e) =>
                     updateFormData("confirmPassword", e.target.value)
                   }
@@ -382,18 +371,9 @@ export default function StepRegistrationInfo({
           </div>
         </section>
 
-        {/* ERROR MESSAGE */}
-
-        {error && (
-          <p
-            className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600"
-            role="alert"
-          >
-            {error}
-          </p>
-        )}
-
-        {/* BUTTONS */}
+        {/* =========================================================
+            BUTTONS
+        ========================================================= */}
 
         <div className="flex gap-3 pt-2">
 
@@ -421,9 +401,10 @@ export default function StepRegistrationInfo({
   );
 }
 
-// ======================================
-// REUSABLE SELECT FIELD
-// ======================================
+
+/* ================================================================
+   REUSABLE SELECT FIELD
+================================================================ */
 
 function SelectField({
   label,
@@ -439,11 +420,14 @@ function SelectField({
       </label>
 
       <div className="relative">
+
         <select
-          value={value || ""}
+          value={value}
           onChange={onChange}
           className={`w-full appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 ${
-            value ? "text-slate-900" : "text-slate-400"
+            value
+              ? "text-slate-900"
+              : "text-slate-400"
           }`}
         >
           <option value="" disabled>
@@ -457,7 +441,10 @@ function SelectField({
           ))}
         </select>
 
+        {/* Dropdown Arrow */}
+
         <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
       </div>
     </div>
   );
