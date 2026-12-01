@@ -1,3 +1,4 @@
+
 import React, { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
@@ -12,41 +13,25 @@ import {
   X,
 } from "lucide-react";
 
-import { mockStudent, mockNotifications } from "../mockStudentData";
+import { getMyProfile } from "../api/profileApi";
+import useFetch from "../hooks/useFetch";
+import { mockNotifications } from "../mockStudentData";
 
 const NAV_ITEMS = [
-  {
-    to: "/student/dashboard",
-    label: "Dashboard",
-    icon: LayoutDashboard,
-  },
-  {
-    to: "/student/complaints",
-    label: "My Complaints",
-    icon: FileText,
-  },
-  {
-    to: "/student/complaints/new",
-    label: "Submit Complaint",
-    icon: PlusCircle,
-  },
-  {
-    to: "/student/profile",
-    label: "Profile",
-    icon: User,
-  },
-  {
-    to: "/student/notifications",
-    label: "Notifications",
-    icon: Bell,
-  },
+  { to: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/student/complaints", label: "My Complaints", icon: FileText },
+  { to: "/student/complaints/new", label: "Submit Complaint", icon: PlusCircle },
+  { to: "/student/profile", label: "Profile", icon: User },
+  { to: "/student/notifications", label: "Notifications", icon: Bell },
 ];
 
 function SidebarContent({ onNavigate }) {
   const navigate = useNavigate();
 
   const handleLogout = () => {
+    localStorage.removeItem("token");
     localStorage.removeItem("hallmate_role");
+    localStorage.removeItem("hallmate_name");
     navigate("/login");
   };
 
@@ -83,9 +68,7 @@ function SidebarContent({ onNavigate }) {
               }
             >
               <Icon className="h-4 w-4 shrink-0" />
-
               <span>{item.label}</span>
-
               {item.label === "Notifications" &&
                 mockNotifications.filter((n) => !n.read).length > 0 && (
                   <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-600">
@@ -112,10 +95,13 @@ function SidebarContent({ onNavigate }) {
 
 export default function StudentLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  
+  const { data: profile } = useFetch(() => getMyProfile(), []);
 
-  const unreadCount = mockNotifications.filter(
-    (notification) => !notification.read
-  ).length;
+  const displayName = profile?.full_name || "Student";
+  const firstLetter = displayName ? displayName[0].toUpperCase() : "S";
+
+  const unreadCount = mockNotifications.filter((notification) => !notification.read).length;
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -125,23 +111,15 @@ export default function StudentLayout() {
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          <div
-            className="absolute inset-0 bg-black/30"
-            onClick={() => setMobileOpen(false)}
-          />
-
+          <div className="absolute inset-0 bg-black/30" onClick={() => setMobileOpen(false)} />
           <aside className="relative z-50 h-full w-64 bg-white shadow-xl">
             <button
               onClick={() => setMobileOpen(false)}
               className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label="Close menu"
             >
               <X className="h-5 w-5" />
             </button>
-
-            <SidebarContent
-              onNavigate={() => setMobileOpen(false)}
-            />
+            <SidebarContent onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}
@@ -151,15 +129,12 @@ export default function StudentLayout() {
           <button
             onClick={() => setMobileOpen(true)}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 md:hidden"
-            aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
           </button>
 
           <div className="hidden md:block">
-            <p className="text-sm font-medium text-slate-500">
-              Student Portal
-            </p>
+            <p className="text-sm font-medium text-slate-500">Student Portal</p>
           </div>
 
           <div className="ml-auto flex items-center gap-4">
@@ -168,7 +143,6 @@ export default function StudentLayout() {
               className="relative rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
             >
               <Bell className="h-5 w-5" />
-
               {unreadCount > 0 && (
                 <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">
                   {unreadCount}
@@ -183,14 +157,13 @@ export default function StudentLayout() {
               className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-slate-50"
             >
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-600">
-                {mockStudent.fullName?.charAt(0) || "S"}
+                {firstLetter}
               </div>
 
               <div className="hidden text-left sm:block">
                 <p className="text-sm font-semibold text-slate-800">
-                  {mockStudent.fullName}
+                  {displayName}
                 </p>
-
                 <p className="text-xs text-slate-400">Student</p>
               </div>
             </NavLink>

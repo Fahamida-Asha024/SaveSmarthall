@@ -13,17 +13,17 @@ export async function request(path, { method = "GET", body, params } = {}) {
   }
 
   const token = localStorage.getItem("token");
+  const isForm = body instanceof FormData;
 
   const response = await fetch(url, {
     method,
     headers: {
-      "Content-Type": "application/json",
+      ...(isForm ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? (isForm ? body : JSON.stringify(body)) : undefined,
   });
 
-  // Backend error format expected: { message: "..." }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(data.message || `Request failed (${response.status})`);

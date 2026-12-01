@@ -16,7 +16,6 @@ const loginLimiter = rateLimit({
   message: { message: "Too many login attempts. Try again later." },
 });
 
-/** POST /auth/login  body: { email, password }  Response: { token, user } */
 router.post(
   "/login",
   loginLimiter,
@@ -37,6 +36,57 @@ router.post(
       expiresIn: `${account.sessionTimeoutMinutes}m`,
     });
     res.json({ token, user: userOut(await findUser(row.id)) });
+  })
+);
+
+router.post(
+  "/register",
+  asyncHandler(async (req, res) => {
+    try {
+      const { 
+        fullName, email, phone, password, 
+        studentId, session, department, hallName, block, roomNumber 
+      } = req.body;
+
+      console.log("REGISTER REQUEST DATA:", req.body); 
+
+      if (!fullName || !email || !password) {
+        throw new HttpError(400, "Name, email and password are required.");
+      }
+
+      const [existing] = await pool.query("SELECT id FROM users WHERE email = ?", [email]);
+      if (existing.length > 0) {
+        throw new HttpError(409, "A user with this email already exists.");
+      }
+
+      let hallId = null;
+      if (hallName) {
+        const [hall] = await pool.query("SELECT id FROM halls WHERE name = ?", [hallName]);
+        if (hall.length > 0) hallId = hall[0].id;
+      }
+
+      const hash = await bcrypt.hash(password, 10);
+
+      const [result] = await pool.query(
+        `INSERT INTO users 
+        (full_name, email, password_hash, role, hall_id, phone, status, student_id, session, department, block, room_number) 
+        VALUES (?, ?, ?, 'Student', ?, ?, 'Active', ?, ?, ?, ?, ?)`,
+        [fullName, email, hash, hallId, phone || "", studentId || null, session || null, department || null, block || null, roomNumber || null]
+      );
+
+      const token = jwt.sign({ sub: String(result.insertId) }, process.env.JWT_SECRET, {
+        expiresIn: "1d",
+      });
+
+      res.status(201).json({ 
+        message: "Registration successful", 
+        token, 
+        user: { id: result.insertId, fullName, email, role: 'Student' }
+      });
+    } catch (error) {
+      console.error("REGISTRATION ERROR:", error.message); 
+      res.status(500).json({ message: error.message });
+    }
   })
 );
 
