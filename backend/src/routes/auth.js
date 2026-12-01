@@ -7,6 +7,12 @@ import { getSettings } from "../utils/settings.js";
 import { userOut, findUser } from "../utils/users.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import HttpError from "../utils/HttpError.js";
+import {
+  createHmac,
+  randomInt,
+  timingSafeEqual
+} from "node:crypto";
+import { sendMail } from "../utils/mailer.js";
 
 const router = Router();
 
